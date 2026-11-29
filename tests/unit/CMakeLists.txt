@@ -1,0 +1,16 @@
+
+add_executable(webscout_unit_tests
+    test_error.cpp
+    test_logger.cpp
+)
+
+target_link_libraries(webscout_unit_tests
+    PRIVATE
+        WebScout::Core
+        GTest::gtest_main
+)
+
+webscout_set_warnings(webscout_unit_tests)
+
+include(GoogleTest)
+gtest_discover_tests(webscout_unit_tests)
