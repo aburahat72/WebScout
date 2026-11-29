@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+
+build/
+node_modules/
+.vscode/
+.idea/
+
+*.log
+*.o
+*.a
+*.so
+*.exe
