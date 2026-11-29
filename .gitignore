@@ -1,14 +1,18 @@
-.env
-.env.*
-!.env.example
-
+# Build directories
 build/
-node_modules/
+cmake-build-*/
+
+# IDE
 .vscode/
 .idea/
 
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
 *.log
-*.o
-*.a
-*.so
-*.exe
+
+# Temporary files
+*.tmp
+*.swp

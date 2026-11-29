@@ -1,6 +1,11 @@
+
 FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+# ============================================================
+# Development Dependencies
+# ============================================================
 
 RUN apt-get update && apt-get install -y \
     build-essential \
@@ -16,8 +21,17 @@ RUN apt-get update && apt-get install -y \
     clang-tidy \
     libgtest-dev \
     libbenchmark-dev \
+    tree \
     && rm -rf /var/lib/apt/lists/*
 
+# ============================================================
+# Workspace
+# ============================================================
+
 WORKDIR /workspace
+
+# ============================================================
+# Default Shell
+# ============================================================
 
 CMD ["/bin/bash"]
