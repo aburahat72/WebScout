@@ -1,4 +1,3 @@
-
 cmake_minimum_required(VERSION 3.20)
 
 project(WebScout
@@ -61,6 +60,7 @@ endfunction()
 
 add_library(webscout_core STATIC
     src/core/application.cpp
+    src/config/config.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
 )
