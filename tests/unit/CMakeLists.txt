@@ -5,6 +5,7 @@ add_executable(webscout_unit_tests
     test_application.cpp
     test_crawl_store.cpp
     test_crawler.cpp
+    test_document_store.cpp
     test_http_client.cpp
     test_html_parser.cpp
     test_robots_txt.cpp
