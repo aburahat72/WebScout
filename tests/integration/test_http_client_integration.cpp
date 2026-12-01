@@ -1,4 +1,5 @@
 #include "webscout/crawler/http_client.hpp"
+#include "webscout/crawler/robots_txt.hpp"
 #include "webscout/errors/error.hpp"
 
 #include <gtest/gtest.h>
@@ -130,5 +131,16 @@ namespace webscout::crawler
         EXPECT_EQ(first.body, "WebScout integration response");
         EXPECT_EQ(second.statusCode, 200);
         EXPECT_NE(second.body.find("WebScout"), std::string::npos);
+    }
+
+    TEST(HttpClientIntegration, FetchesAndEvaluatesRobotsTxt)
+    {
+        RobotsCache cache;
+
+        EXPECT_TRUE(cache.isAllowed(Url::parse(baseUrl() + "/ok")));
+        EXPECT_FALSE(
+            cache.isAllowed(Url::parse(baseUrl() + "/private/secret")));
+        EXPECT_TRUE(
+            cache.isAllowed(Url::parse(baseUrl() + "/private/open")));
     }
 } // namespace webscout::crawler

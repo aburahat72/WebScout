@@ -59,6 +59,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
+        elif self.path == "/robots.txt":
+            body = (
+                b"User-agent: *\n"
+                b"Disallow: /private/\n"
+                b"Allow: /private/open\n"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         elif self.path == "/pdf":
             body = b"%PDF-1.7 dummy binary payload"
             self.send_response(200)
