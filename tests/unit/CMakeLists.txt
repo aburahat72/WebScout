@@ -3,6 +3,7 @@ add_executable(webscout_unit_tests
     test_logger.cpp
     test_config.cpp
     test_application.cpp
+    test_http_client.cpp
 )
 
 target_link_libraries(webscout_unit_tests

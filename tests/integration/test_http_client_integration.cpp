@@ -1,0 +1,96 @@
+#include "webscout/crawler/http_client.hpp"
+#include "webscout/errors/error.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <string>
+
+namespace
+{
+    std::string baseUrl()
+    {
+        const char *value = std::getenv("WEBSCOUT_TEST_BASE_URL");
+
+        if (value == nullptr)
+        {
+            throw std::runtime_error(
+                "WEBSCOUT_TEST_BASE_URL is not configured."
+            );
+        }
+
+        return value;
+    }
+}
+
+namespace webscout::crawler
+{
+    TEST(HttpClientIntegration, DownloadsSuccessfulResponse)
+    {
+        HttpClient client;
+        const auto response = client.get(baseUrl() + "/ok");
+
+        EXPECT_EQ(response.statusCode, 200);
+        EXPECT_EQ(response.body, "WebScout integration response");
+        EXPECT_EQ(response.getHeader("content-type").value(), "text/plain");
+    }
+
+    TEST(HttpClientIntegration, FollowsRedirectAndKeepsFinalHeaders)
+    {
+        HttpClient client;
+        const auto response = client.get(baseUrl() + "/redirect");
+
+        EXPECT_EQ(response.statusCode, 200);
+        EXPECT_EQ(response.body, "WebScout integration response");
+        EXPECT_TRUE(response.getHeader("X-Final-Response").has_value());
+        EXPECT_FALSE(response.getHeader("X-Redirect-Only").has_value());
+    }
+
+    TEST(HttpClientIntegration, RejectsOversizedResponse)
+    {
+        HttpClientOptions options;
+        options.maxResponseBytes = 32;
+
+        HttpClient client{options};
+
+        EXPECT_THROW(
+            (void)client.get(baseUrl() + "/large"),
+            errors::Error
+        );
+    }
+
+    TEST(HttpClientIntegration, RejectsOversizedHeaders)
+    {
+        HttpClientOptions options;
+        options.maxResponseHeaderBytes = 1024;
+
+        HttpClient client{options};
+
+        EXPECT_THROW(
+            (void)client.get(baseUrl() + "/large-header"),
+            errors::Error
+        );
+    }
+
+    TEST(HttpClientIntegration, DetectsRequestTimeout)
+    {
+        HttpClientOptions options;
+        options.requestTimeout = std::chrono::milliseconds{100};
+        options.connectTimeout = std::chrono::milliseconds{50};
+
+        HttpClient client{options};
+
+        try
+        {
+            (void)client.get(baseUrl() + "/slow");
+            FAIL() << "Expected HTTP timeout.";
+        }
+        catch (const errors::Error &error)
+        {
+            EXPECT_EQ(
+                error.code(),
+                errors::ErrorCode::CRAWLER_REQUEST_TIMEOUT
+            );
+        }
+    }
+} // namespace webscout::crawler

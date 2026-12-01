@@ -55,12 +55,15 @@ function(webscout_set_warnings target_name)
 endfunction()
 
 # ============================================================
+find_package(CURL REQUIRED)
+
 # Core Library
 # ============================================================
 
 add_library(webscout_core STATIC
     src/core/application.cpp
     src/config/config.cpp
+    src/crawler/http_client.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
 )
@@ -71,6 +74,8 @@ target_include_directories(webscout_core
     PUBLIC
         ${PROJECT_SOURCE_DIR}/include
 )
+
+target_link_libraries(webscout_core PUBLIC CURL::libcurl)
 
 webscout_set_warnings(webscout_core)
 
@@ -116,3 +121,31 @@ message(STATUS "Build Type:       ${CMAKE_BUILD_TYPE}")
 message(STATUS "Warnings:         ${WEBSCOUT_ENABLE_WARNINGS}")
 message(STATUS "Testing:          ${BUILD_TESTING}")
 message(STATUS "====================================")
+
+# ============================================================
+# HTTP Client Integration Tests
+# ============================================================
+
+if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+    add_executable(webscout_http_integration_tests
+        tests/integration/test_http_client_integration.cpp
+    )
+
+    target_link_libraries(webscout_http_integration_tests
+        PRIVATE
+            WebScout::Core
+            GTest::gtest_main
+    )
+
+    webscout_set_warnings(webscout_http_integration_tests)
+
+    add_test(
+        NAME HttpClientIntegration
+        COMMAND
+            ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/integration/http_test_server.py
+            $<TARGET_FILE:webscout_http_integration_tests>
+    )
+endif()

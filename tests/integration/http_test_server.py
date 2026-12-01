@@ -1,0 +1,87 @@
+import sys
+import time
+import threading
+import subprocess
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        if self.path == "/ok":
+            body = b"WebScout integration response"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("X-Final-Response", "yes")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/redirect":
+            body = b"redirect response"
+            self.send_response(302)
+            self.send_header("Location", "/ok")
+            self.send_header("X-Redirect-Only", "yes")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/large":
+            body = b"A" * 128
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/large-header":
+            body = b"header test"
+            self.send_response(200)
+            self.send_header("X-Large", "A" * 2048)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/slow":
+            time.sleep(0.5)
+            body = b"slow response"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except BrokenPipeError:
+                pass
+
+        else:
+            self.send_error(404)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def main():
+    executable = sys.argv[1]
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        import os
+        env = os.environ.copy()
+        env["WEBSCOUT_TEST_BASE_URL"] = (
+            f"http://127.0.0.1:{server.server_port}"
+        )
+
+        result = subprocess.run([executable], env=env, check=False)
+        return result.returncode
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
