@@ -1,6 +1,7 @@
 #pragma once
 
 #include "webscout/crawler/http_response.hpp"
+#include "webscout/crawler/url.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -34,6 +35,9 @@ namespace webscout::crawler
 
         [[nodiscard]]
         HttpResponse get(std::string_view url) const;
+
+        [[nodiscard]]
+        HttpResponse get(const Url &url) const;
 
     private:
         struct HandlePool;

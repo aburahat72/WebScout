@@ -619,4 +619,17 @@ namespace webscout::crawler
         return std::move(context.response);
     }
 
+    HttpResponse HttpClient::get(const Url &url) const
+    {
+        if (url.empty())
+        {
+            throw Error(
+                ErrorCode::CRAWLER_INVALID_URL,
+                "URL cannot be empty."
+            );
+        }
+
+        return get(url.toString());
+    }
+
 } // namespace webscout::crawler

@@ -421,13 +421,17 @@ TEST(HtmlParserTest, IgnoresInvalidPortAndAcceptsIpv6Links)
 
     const auto result = parser.parse(
         "<a href='https://example.com:65536/bad'>Bad</a>"
-        "<a href='https://[::1]:443/valid'>Valid</a>",
+        "<a href='https://[::1]:443/valid'>Valid</a>"
+        "<a href='https://[::1]:8443/custom'>Custom</a>",
         "https://example.com/");
 
-    ASSERT_EQ(result.links.size(), 1U);
+    ASSERT_EQ(result.links.size(), 2U);
     EXPECT_EQ(
         result.links[0].url,
-        "https://[::1]:443/valid");
+        "https://[::1]/valid");
+    EXPECT_EQ(
+        result.links[1].url,
+        "https://[::1]:8443/custom");
 }
 
 TEST(HtmlParserTest, ParsesExplicitIso88591Encoding)

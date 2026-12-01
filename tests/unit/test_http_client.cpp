@@ -45,6 +45,10 @@ namespace webscout::crawler
             (void)client.get(""),
             errors::Error
         );
+        EXPECT_THROW(
+            (void)client.get(Url{}),
+            errors::Error
+        );
     }
 
     TEST(HttpClientTest, RejectsUrlContainingNewlines)

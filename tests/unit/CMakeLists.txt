@@ -5,6 +5,7 @@ add_executable(webscout_unit_tests
     test_application.cpp
     test_http_client.cpp
     test_html_parser.cpp
+    test_url.cpp
 )
 
 target_link_libraries(webscout_unit_tests

@@ -124,7 +124,7 @@ namespace webscout::crawler
         HttpClient client;
 
         const auto first = client.get(baseUrl() + "/ok");
-        const auto second = client.get(baseUrl() + "/html");
+        const auto second = client.get(Url::parse(baseUrl() + "/html"));
 
         EXPECT_EQ(first.statusCode, 200);
         EXPECT_EQ(first.body, "WebScout integration response");

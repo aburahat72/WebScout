@@ -1,10 +1,10 @@
 #include "webscout/crawler/html_parser.hpp"
 
+#include "webscout/crawler/url.hpp"
 #include "webscout/errors/error.hpp"
 
 #include <libxml/HTMLparser.h>
 #include <libxml/tree.h>
-#include <libxml/uri.h>
 
 #include <algorithm>
 #include <array>
@@ -59,20 +59,8 @@ namespace
         }
     };
 
-    struct XmlUriDeleter
-    {
-        void operator()(xmlURI *value) const noexcept
-        {
-            if (value != nullptr)
-            {
-                xmlFreeURI(value);
-            }
-        }
-    };
-
     using XmlDocument = std::unique_ptr<xmlDoc, XmlDocDeleter>;
     using XmlString = std::unique_ptr<xmlChar, XmlCharDeleter>;
-    using XmlUri = std::unique_ptr<xmlURI, XmlUriDeleter>;
 
     std::string lower(std::string_view value)
     {
@@ -498,106 +486,9 @@ namespace
         return false;
     }
 
-    bool isHttpUrl(std::string_view url)
-    {
-        if (url.empty() ||
-            url.find_first_of(" \t\r\n") != std::string_view::npos ||
-            url.find('\0') != std::string_view::npos)
-        {
-            return false;
-        }
-
-        const std::string input(url);
-        XmlUri parsed(xmlParseURI(input.c_str()));
-
-        if (!parsed || parsed->scheme == nullptr ||
-            parsed->server == nullptr || parsed->server[0] == '\0')
-        {
-            return false;
-        }
-
-        const std::string scheme = lower(parsed->scheme);
-
-        if (scheme != "http" && scheme != "https")
-        {
-            return false;
-        }
-
-        if (parsed->port != 0 &&
-            (parsed->port < 1 || parsed->port > 65535))
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    std::string removeFragment(std::string_view url)
-    {
-        const std::string input(url);
-        XmlUri parsed(xmlParseURI(input.c_str()));
-
-        if (!parsed)
-        {
-            return {};
-        }
-
-        if (parsed->fragment != nullptr)
-        {
-            xmlFree(parsed->fragment);
-            parsed->fragment = nullptr;
-        }
-
-        XmlString saved(xmlSaveUri(parsed.get()));
-
-        if (!saved)
-        {
-            return {};
-        }
-
-        return reinterpret_cast<const char *>(saved.get());
-    }
-
-    std::string resolveUrl(
-        std::string_view base,
-        std::string_view reference,
-        std::size_t maximumBytes)
-    {
-        if (reference.size() > maximumBytes ||
-            reference.find('\0') != std::string_view::npos ||
-            base.find('\0') != std::string_view::npos)
-        {
-            return {};
-        }
-
-        const std::string baseString(base);
-        const std::string referenceString(reference);
-
-        XmlString resolved(xmlBuildURI(
-            BAD_CAST referenceString.c_str(),
-            BAD_CAST baseString.c_str()));
-
-        if (!resolved)
-        {
-            return {};
-        }
-
-        std::string result = removeFragment(
-            reinterpret_cast<const char *>(resolved.get()));
-
-        if (result.empty() ||
-            result.size() > maximumBytes ||
-            !isHttpUrl(result))
-        {
-            return {};
-        }
-
-        return result;
-    }
-
-    std::string resolveBase(
+    Url resolveBase(
         xmlNode *root,
-        std::string_view sourceUrl,
+        const Url &source,
         std::size_t maximumUrlBytes)
     {
         for (xmlNode *node = root; node != nullptr; )
@@ -617,19 +508,17 @@ namespace
                     const std::string_view reference(
                         reinterpret_cast<const char *>(href.get()));
 
-                    const std::string resolved = resolveUrl(
-                        sourceUrl, reference, maximumUrlBytes);
+                    const auto resolved = Url::tryResolve(
+                        source, reference, maximumUrlBytes);
 
-                    return resolved.empty()
-                        ? std::string(sourceUrl)
-                        : resolved;
+                    return resolved.has_value() ? *resolved : source;
                 }
             }
 
             node = nextNode(node, root);
         }
 
-        return std::string(sourceUrl);
+        return source;
     }
 
     std::string extractXmlLanguage(xmlNode *node)
@@ -650,7 +539,7 @@ namespace
     void extractMetadata(
         xmlNode *root,
         ParsedDocument &result,
-        std::string_view sourceUrl,
+        const Url &effectiveBase,
         const HtmlParserOptions &options)
     {
         xmlNode *htmlNode = findElement(root, "html");
@@ -724,9 +613,6 @@ namespace
             node = nextNode(node, root);
         }
 
-        const std::string effectiveBase = resolveBase(
-            root, sourceUrl, options.maxLinkUrlBytes);
-
         for (xmlNode *node = root; node != nullptr; )
         {
             if (isSkippedElement(node))
@@ -738,13 +624,14 @@ namespace
             if (isElement(node, "link") &&
                 hasToken(property(node, "rel"), "canonical"))
             {
-                result.canonicalUrl = resolveUrl(
+                const auto resolved = Url::tryResolve(
                     effectiveBase,
                     property(node, "href"),
                     options.maxLinkUrlBytes);
 
-                if (!result.canonicalUrl.empty())
+                if (resolved.has_value())
                 {
+                    result.canonicalUrl = resolved->toString();
                     break;
                 }
             }
@@ -756,12 +643,9 @@ namespace
     void extractLinks(
         xmlNode *root,
         ParsedDocument &result,
-        std::string_view sourceUrl,
+        const Url &effectiveBase,
         const HtmlParserOptions &options)
     {
-        const std::string effectiveBase = resolveBase(
-            root, sourceUrl, options.maxLinkUrlBytes);
-
         std::unordered_set<std::string> seen;
         seen.reserve(std::min(options.maxLinks, std::size_t{1024}));
 
@@ -780,15 +664,16 @@ namespace
 
                 if (href)
                 {
-                    const std::string url = resolveUrl(
+                    const auto resolved = Url::tryResolve(
                         effectiveBase,
                         reinterpret_cast<const char *>(href.get()),
                         options.maxLinkUrlBytes);
 
-                    if (!url.empty() && seen.insert(url).second)
+                    if (resolved.has_value() &&
+                        seen.insert(resolved->toString()).second)
                     {
                         result.links.push_back({
-                            url,
+                            resolved->toString(),
                             extractText(node, options.maxLinkTextBytes),
                             property(node, "rel")
                         });
@@ -847,13 +732,7 @@ ParsedDocument HtmlParser::parse(
             "HTML input contains an embedded NUL byte");
     }
 
-    if (sourceUrl.size() > options_.maxLinkUrlBytes ||
-        !isHttpUrl(sourceUrl))
-    {
-        throw Error(
-            ErrorCode::CRAWLER_INVALID_URL,
-            "HTML source URL must be a valid HTTP or HTTPS URL within the URL size limit");
-    }
+    const Url parsedSource = Url::parse(sourceUrl, options_.maxLinkUrlBytes);
 
     if (encoding.size() > 128 ||
         encoding.find('\0') != std::string_view::npos)
@@ -865,7 +744,6 @@ ParsedDocument HtmlParser::parse(
 
     ensureXmlParserInitialized();
 
-    const std::string source(sourceUrl);
     const std::string encodingName(encoding);
 
     const char *encodingPointer =
@@ -874,7 +752,7 @@ ParsedDocument HtmlParser::parse(
     XmlDocument document(htmlReadMemory(
         html.data(),
         static_cast<int>(html.size()),
-        source.c_str(),
+        parsedSource.toString().c_str(),
         encodingPointer,
         HTML_PARSE_RECOVER |
             HTML_PARSE_NOERROR |
@@ -900,7 +778,10 @@ ParsedDocument HtmlParser::parse(
 
     ParsedDocument result;
 
-    extractMetadata(root, result, sourceUrl, options_);
+    const Url effectiveBase = resolveBase(
+        root, parsedSource, options_.maxLinkUrlBytes);
+
+    extractMetadata(root, result, effectiveBase, options_);
 
     xmlNode *body = findElement(root, "body");
 
@@ -908,7 +789,7 @@ ParsedDocument HtmlParser::parse(
         body != nullptr ? body : root,
         options_.maxTextBytes);
 
-    extractLinks(root, result, sourceUrl, options_);
+    extractLinks(root, result, effectiveBase, options_);
 
     return result;
 }

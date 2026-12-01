@@ -66,6 +66,7 @@ add_library(webscout_core STATIC
     src/config/config.cpp
     src/crawler/http_client.cpp
     src/crawler/html_parser.cpp
+    src/crawler/url.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
 )
