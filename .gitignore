@@ -16,3 +16,6 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.swp
+
+# Sanitizer builds
+build-sanitize/

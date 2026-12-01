@@ -56,6 +56,7 @@ endfunction()
 
 # ============================================================
 find_package(CURL REQUIRED)
+find_package(LibXml2 REQUIRED)
 
 # Core Library
 # ============================================================
@@ -64,6 +65,7 @@ add_library(webscout_core STATIC
     src/core/application.cpp
     src/config/config.cpp
     src/crawler/http_client.cpp
+    src/crawler/html_parser.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
 )
@@ -75,7 +77,7 @@ target_include_directories(webscout_core
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(webscout_core PUBLIC CURL::libcurl)
+target_link_libraries(webscout_core PUBLIC CURL::libcurl LibXml2::LibXml2)
 
 webscout_set_warnings(webscout_core)
 

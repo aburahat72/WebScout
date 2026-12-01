@@ -74,7 +74,8 @@ namespace webscout::crawler
     TEST(HttpClientTest, RejectsEmbeddedNullInUrl)
     {
         HttpClient client;
-        const std::string url{"http://example.com/\\0hidden", 30};
+        constexpr char urlData[] = "http://example.com/\0hidden";
+        const std::string url(urlData, sizeof(urlData) - 1);
 
         EXPECT_THROW(
             (void)client.get(url),
