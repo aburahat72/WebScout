@@ -70,6 +70,7 @@ add_library(webscout_core STATIC
     src/crawler/robots_txt.cpp
     src/crawler/url.cpp
     src/crawler/url_frontier.cpp
+    src/indexer/tokenizer.cpp
     src/storage/crawl_store.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
