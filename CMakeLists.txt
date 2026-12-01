@@ -72,6 +72,8 @@ add_library(webscout_core STATIC
     src/crawler/url_frontier.cpp
     src/indexer/inverted_index.cpp
     src/indexer/tokenizer.cpp
+    src/ranking/bm25.cpp
+    src/search/query_engine.cpp
     src/storage/crawl_store.cpp
     src/storage/document_store.cpp
     src/utils/logger.cpp
