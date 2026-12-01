@@ -1,7 +1,9 @@
+#include "webscout/core/application.hpp"
 #include "webscout/crawler/crawler.hpp"
 #include "webscout/crawler/http_client.hpp"
 #include "webscout/crawler/robots_txt.hpp"
 #include "webscout/errors/error.hpp"
+#include "webscout/search/query_engine.hpp"
 
 #include <gtest/gtest.h>
 
@@ -194,5 +196,63 @@ namespace webscout::crawler
         EXPECT_EQ(titles.size(), 2U);
         EXPECT_TRUE(titles.contains("Site Home"));
         EXPECT_TRUE(titles.contains("Site About"));
+    }
+
+    TEST(HttpClientIntegration, CrawlsIndexesAndSearchesEndToEndViaCli)
+    {
+        const std::filesystem::path workDir =
+            std::filesystem::temp_directory_path() /
+            ("webscout_full_e2e_" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()));
+
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup()
+            {
+                std::error_code ec;
+                std::filesystem::remove_all(path, ec);
+            }
+        } cleanup{workDir};
+
+        const std::string seedUrl = baseUrl() + "/site";
+        const std::string indexDirStr = workDir.string();
+
+        core::Application app;
+        const char *crawlArgs[] = {
+            "webscout", "crawl",
+            seedUrl.c_str(),
+            "--index-dir", indexDirStr.c_str(),
+            "--max-pages", "10",
+            "--threads", "2",
+            "--delay-ms", "5",
+            "--same-origin",
+            "--auto-index",
+            "--log-level", "error"
+        };
+
+        ASSERT_EQ(
+            app.run(
+                static_cast<int>(std::size(crawlArgs)),
+                crawlArgs),
+            EXIT_SUCCESS);
+
+        const search::QueryEngine engine(workDir);
+        EXPECT_EQ(engine.documentCount(), 2U);
+
+        const search::SearchResponse homeResp = engine.search("WebScout Site");
+        ASSERT_EQ(homeResp.totalHits, 2U);
+        EXPECT_EQ(homeResp.results[0].title, "Site Home");
+
+        const search::SearchResponse exactHomeResp =
+            engine.search("\"WebScout Site\"");
+        ASSERT_EQ(exactHomeResp.totalHits, 1U);
+        EXPECT_EQ(exactHomeResp.results[0].title, "Site Home");
+
+        const search::SearchResponse aboutResp = engine.search("crawler");
+        ASSERT_EQ(aboutResp.totalHits, 1U);
+        EXPECT_EQ(aboutResp.results[0].title, "Site About");
     }
 } // namespace webscout::crawler

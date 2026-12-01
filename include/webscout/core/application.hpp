@@ -12,5 +12,6 @@ namespace webscout::core
     public:
         int run() const;
         int run(const config::Config &config) const;
+        int run(int argc, const char *const *argv) const;
     };
 } // namespace webscout::core
