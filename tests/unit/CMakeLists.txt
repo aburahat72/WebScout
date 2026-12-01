@@ -7,6 +7,7 @@ add_executable(webscout_unit_tests
     test_html_parser.cpp
     test_robots_txt.cpp
     test_url.cpp
+    test_url_frontier.cpp
 )
 
 target_link_libraries(webscout_unit_tests
