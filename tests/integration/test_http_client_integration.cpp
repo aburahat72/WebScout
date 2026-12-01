@@ -1,11 +1,15 @@
+#include "webscout/crawler/crawler.hpp"
 #include "webscout/crawler/http_client.hpp"
 #include "webscout/crawler/robots_txt.hpp"
 #include "webscout/errors/error.hpp"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <unordered_set>
 
 namespace
 {
@@ -142,5 +146,53 @@ namespace webscout::crawler
             cache.isAllowed(Url::parse(baseUrl() + "/private/secret")));
         EXPECT_TRUE(
             cache.isAllowed(Url::parse(baseUrl() + "/private/open")));
+    }
+
+    TEST(HttpClientIntegration, CrawlsMultiPageSiteToStoreEndToEnd)
+    {
+        const std::filesystem::path storePath =
+            std::filesystem::temp_directory_path() /
+            ("webscout_e2e_crawl_" +
+             std::to_string(std::chrono::steady_clock::now()
+                                .time_since_epoch()
+                                .count()) +
+             ".wscr");
+
+        struct Cleanup
+        {
+            std::filesystem::path path;
+            ~Cleanup()
+            {
+                std::error_code ec;
+                std::filesystem::remove(path, ec);
+            }
+        } cleanup{storePath};
+
+        CrawlerOptions options;
+        options.workerThreads = 2;
+        options.maxPages = 10;
+        options.defaultHostDelay = std::chrono::milliseconds{5};
+        options.sameOriginOnly = true;
+
+        Crawler crawler(options);
+        const CrawlStats stats = crawler.crawlToStore(
+            {Url::parse(baseUrl() + "/site")},
+            storePath);
+
+        EXPECT_EQ(stats.pagesFetched, 2U);
+        EXPECT_EQ(stats.pagesSkippedRobots, 1U);
+
+        storage::CrawlStoreReader reader(storePath);
+        storage::CrawledPage page;
+        std::unordered_set<std::string> titles;
+
+        while (reader.readNext(page))
+        {
+            titles.insert(page.title);
+        }
+
+        EXPECT_EQ(titles.size(), 2U);
+        EXPECT_TRUE(titles.contains("Site Home"));
+        EXPECT_TRUE(titles.contains("Site About"));
     }
 } // namespace webscout::crawler

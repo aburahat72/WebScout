@@ -71,6 +71,33 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
 
+        elif self.path == "/site":
+            body = (
+                b"<html><head><title>Site Home</title></head><body>"
+                b"<h1>WebScout Site</h1>"
+                b"<a href='/site/about'>About</a>"
+                b"<a href='/private/secret'>Secret</a>"
+                b"</body></html>"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        elif self.path == "/site/about":
+            body = (
+                b"<html><head><title>Site About</title></head><body>"
+                b"<p>About WebScout crawler</p>"
+                b"<a href='/site'>Home</a>"
+                b"</body></html>"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         elif self.path == "/pdf":
             body = b"%PDF-1.7 dummy binary payload"
             self.send_response(200)
@@ -87,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             try:
                 self.wfile.write(body)
-            except BrokenPipeError:
+            except (BrokenPipeError, ConnectionResetError):
                 pass
 
         else:
@@ -97,10 +124,18 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        _, exc, _ = sys.exc_info()
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     executable = sys.argv[1]
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = QuietThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
 
     thread = threading.Thread(target=server.serve_forever, daemon=True)

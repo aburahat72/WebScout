@@ -64,11 +64,13 @@ find_package(LibXml2 REQUIRED)
 add_library(webscout_core STATIC
     src/core/application.cpp
     src/config/config.cpp
+    src/crawler/crawler.cpp
     src/crawler/http_client.cpp
     src/crawler/html_parser.cpp
     src/crawler/robots_txt.cpp
     src/crawler/url.cpp
     src/crawler/url_frontier.cpp
+    src/storage/crawl_store.cpp
     src/utils/logger.cpp
     src/errors/error.cpp
 )
