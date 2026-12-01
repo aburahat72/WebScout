@@ -7,11 +7,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace webscout::crawler
 {
@@ -53,11 +56,96 @@ namespace webscout::crawler
             std::size_t maxResponseBytes{0};
             std::size_t maxHeaderBytes{0};
             std::size_t receivedHeaderBytes{0};
+            const std::vector<std::string> *allowedContentTypes{nullptr};
+            long currentStatusCode{0};
 
             bool responseLimitExceeded{false};
             bool headerLimitExceeded{false};
+            bool disallowedContentType{false};
             bool callbackFailed{false};
         };
+
+        std::string_view trimAscii(std::string_view value) noexcept
+        {
+            const auto first = value.find_first_not_of(" \t\r\n");
+
+            if (first == std::string_view::npos)
+            {
+                return {};
+            }
+
+            value.remove_prefix(first);
+            const auto last = value.find_last_not_of(" \t\r\n");
+            return value.substr(0, last + 1);
+        }
+
+        bool equalCaseInsensitive(
+            std::string_view left,
+            std::string_view right) noexcept;
+
+        long parseStatusLineCode(std::string_view line) noexcept
+        {
+            const std::size_t space = line.find(' ');
+
+            if (space == std::string_view::npos)
+            {
+                return 0;
+            }
+
+            const std::string_view rest = trimAscii(line.substr(space + 1));
+            long code = 0;
+            const auto [ptr, ec] =
+                std::from_chars(rest.data(), rest.data() + rest.size(), code);
+
+            if (ec != std::errc{} || ptr == rest.data())
+            {
+                return 0;
+            }
+
+            return code;
+        }
+
+        bool isAllowedContentType(
+            std::string_view headerValue,
+            const std::vector<std::string> &allowedTypes) noexcept
+        {
+            const std::size_t semicolon = headerValue.find(';');
+            const std::string_view mediaType = trimAscii(
+                semicolon == std::string_view::npos
+                    ? headerValue
+                    : headerValue.substr(0, semicolon));
+
+            if (mediaType.empty())
+            {
+                return false;
+            }
+
+            for (const auto &allowed : allowedTypes)
+            {
+                const std::string_view pattern = trimAscii(allowed);
+
+                if (pattern.size() >= 2 &&
+                    pattern.substr(pattern.size() - 2) == "/*")
+                {
+                    const std::string_view prefix =
+                        pattern.substr(0, pattern.size() - 1);
+
+                    if (mediaType.size() >= prefix.size() &&
+                        equalCaseInsensitive(
+                            mediaType.substr(0, prefix.size()),
+                            prefix))
+                    {
+                        return true;
+                    }
+                }
+                else if (equalCaseInsensitive(mediaType, pattern))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         bool exceedsLimit(
             std::size_t current,
@@ -145,8 +233,39 @@ namespace webscout::crawler
                 // Retain only the headers and body from the latest response.
                 if (line.starts_with("HTTP/"))
                 {
+                    context->currentStatusCode = parseStatusLineCode(line);
                     context->response.headers.clear();
                     context->response.body.clear();
+                    return bytes;
+                }
+
+                // End of current header block: enforce Content-Type policy
+                // before downloading the body of a non-redirect response.
+                if (trimAscii(line).empty())
+                {
+                    const bool isIntermediate =
+                        (context->currentStatusCode >= 100 &&
+                         context->currentStatusCode < 200) ||
+                        (context->currentStatusCode >= 300 &&
+                         context->currentStatusCode < 400);
+
+                    if (!isIntermediate &&
+                        context->allowedContentTypes != nullptr &&
+                        !context->allowedContentTypes->empty())
+                    {
+                        const auto contentType =
+                            context->response.getHeader("content-type");
+
+                        if (!contentType.has_value() ||
+                            !isAllowedContentType(
+                                *contentType,
+                                *context->allowedContentTypes))
+                        {
+                            context->disallowedContentType = true;
+                            return 0;
+                        }
+                    }
+
                     return bytes;
                 }
 
@@ -159,21 +278,7 @@ namespace webscout::crawler
                 }
 
                 const auto name = line.substr(0, separator);
-                auto value = line.substr(separator + 1);
-
-                const auto first = value.find_first_not_of(" \t\r\n");
-
-                if (first == std::string_view::npos)
-                {
-                    value = {};
-                }
-                else
-                {
-                    value.remove_prefix(first);
-
-                    const auto last = value.find_last_not_of(" \t\r\n");
-                    value = value.substr(0, last + 1);
-                }
+                const auto value = trimAscii(line.substr(separator + 1));
 
                 context->response.headers.push_back({
                     std::string(name),
@@ -262,6 +367,71 @@ namespace webscout::crawler
         return std::nullopt;
     }
 
+    struct HttpClient::HandlePool
+    {
+        static constexpr std::size_t MaxPooledHandles = 16;
+
+        HandlePool()
+        {
+            ensureCurlInitialized();
+        }
+
+        ~HandlePool()
+        {
+            for (CURL *handle : handles)
+            {
+                curl_easy_cleanup(handle);
+            }
+        }
+
+        CURL *acquire()
+        {
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+
+                if (!handles.empty())
+                {
+                    CURL *handle = handles.back();
+                    handles.pop_back();
+                    curl_easy_reset(handle);
+                    return handle;
+                }
+            }
+
+            return curl_easy_init();
+        }
+
+        void release(CURL *handle) noexcept
+        {
+            if (handle == nullptr)
+            {
+                return;
+            }
+
+            curl_easy_reset(handle);
+
+            try
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+
+                if (handles.size() < MaxPooledHandles)
+                {
+                    handles.push_back(handle);
+                    return;
+                }
+            }
+            catch (...)
+            {
+                // Fall through and destroy handle on failure.
+            }
+
+            curl_easy_cleanup(handle);
+        }
+
+        std::mutex mutex;
+        std::vector<CURL *> handles;
+    };
+
     HttpClient::HttpClient(HttpClientOptions options)
         : options_(std::move(options))
     {
@@ -283,7 +453,19 @@ namespace webscout::crawler
             );
         }
 
+        for (const auto &contentType : options_.allowedContentTypes)
+        {
+            if (trimAscii(contentType).empty())
+            {
+                throw Error(
+                    ErrorCode::INVALID_ARGUMENT,
+                    "Allowed Content-Type entries cannot be empty."
+                );
+            }
+        }
+
         ensureCurlInitialized();
+        handlePool_ = std::make_shared<HandlePool>();
     }
 
     HttpResponse HttpClient::get(std::string_view url) const
@@ -300,12 +482,20 @@ namespace webscout::crawler
 
         ensureCurlInitialized();
 
-        using CurlHandle =
-            std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>;
+        struct PooledHandle
+        {
+            HandlePool &pool;
+            CURL *handle{nullptr};
 
-        CurlHandle handle(curl_easy_init(), &curl_easy_cleanup);
+            ~PooledHandle()
+            {
+                pool.release(handle);
+            }
+        };
 
-        if (!handle)
+        PooledHandle handle{*handlePool_, handlePool_->acquire()};
+
+        if (handle.handle == nullptr)
         {
             throw Error(
                 ErrorCode::CRAWLER_INITIALIZATION_FAILED,
@@ -316,47 +506,48 @@ namespace webscout::crawler
         TransferContext context;
         context.maxResponseBytes = options_.maxResponseBytes;
         context.maxHeaderBytes = options_.maxResponseHeaderBytes;
+        context.allowedContentTypes = &options_.allowedContentTypes;
 
         const std::string urlString(url);
         std::array<char, CURL_ERROR_SIZE> errorBuffer{};
 
-        setOption(handle.get(), CURLOPT_ERRORBUFFER, errorBuffer.data());
-        setOption(handle.get(), CURLOPT_URL, urlString.c_str());
-        setOption(handle.get(), CURLOPT_USERAGENT, options_.userAgent.c_str());
+        setOption(handle.handle, CURLOPT_ERRORBUFFER, errorBuffer.data());
+        setOption(handle.handle, CURLOPT_URL, urlString.c_str());
+        setOption(handle.handle, CURLOPT_USERAGENT, options_.userAgent.c_str());
 
-        setOption(handle.get(), CURLOPT_HTTPGET, 1L);
-        setOption(handle.get(), CURLOPT_NOSIGNAL, 1L);
+        setOption(handle.handle, CURLOPT_HTTPGET, 1L);
+        setOption(handle.handle, CURLOPT_NOSIGNAL, 1L);
 
         setOption(
-            handle.get(),
+            handle.handle,
             CURLOPT_TIMEOUT_MS,
             static_cast<long>(options_.requestTimeout.count())
         );
 
         setOption(
-            handle.get(),
+            handle.handle,
             CURLOPT_CONNECTTIMEOUT_MS,
             static_cast<long>(options_.connectTimeout.count())
         );
 
-        setOption(handle.get(), CURLOPT_FOLLOWLOCATION, 1L);
-        setOption(handle.get(), CURLOPT_MAXREDIRS, options_.maxRedirects);
+        setOption(handle.handle, CURLOPT_FOLLOWLOCATION, 1L);
+        setOption(handle.handle, CURLOPT_MAXREDIRS, options_.maxRedirects);
 
-        setOption(handle.get(), CURLOPT_PROTOCOLS_STR, "http,https");
-        setOption(handle.get(), CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+        setOption(handle.handle, CURLOPT_PROTOCOLS_STR, "http,https");
+        setOption(handle.handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
 
-        setOption(handle.get(), CURLOPT_SSL_VERIFYPEER, 1L);
-        setOption(handle.get(), CURLOPT_SSL_VERIFYHOST, 2L);
+        setOption(handle.handle, CURLOPT_SSL_VERIFYPEER, 1L);
+        setOption(handle.handle, CURLOPT_SSL_VERIFYHOST, 2L);
 
-        setOption(handle.get(), CURLOPT_ACCEPT_ENCODING, "");
+        setOption(handle.handle, CURLOPT_ACCEPT_ENCODING, "");
 
-        setOption(handle.get(), CURLOPT_WRITEFUNCTION, &writeCallback);
-        setOption(handle.get(), CURLOPT_WRITEDATA, &context);
+        setOption(handle.handle, CURLOPT_WRITEFUNCTION, &writeCallback);
+        setOption(handle.handle, CURLOPT_WRITEDATA, &context);
 
-        setOption(handle.get(), CURLOPT_HEADERFUNCTION, &headerCallback);
-        setOption(handle.get(), CURLOPT_HEADERDATA, &context);
+        setOption(handle.handle, CURLOPT_HEADERFUNCTION, &headerCallback);
+        setOption(handle.handle, CURLOPT_HEADERDATA, &context);
 
-        const CURLcode result = curl_easy_perform(handle.get());
+        const CURLcode result = curl_easy_perform(handle.handle);
 
         if (context.responseLimitExceeded)
         {
@@ -371,6 +562,14 @@ namespace webscout::crawler
             throw Error(
                 ErrorCode::CRAWLER_DOWNLOAD_FAILED,
                 "HTTP response exceeded the configured header-size limit."
+            );
+        }
+
+        if (context.disallowedContentType)
+        {
+            throw Error(
+                ErrorCode::CRAWLER_DOWNLOAD_FAILED,
+                "HTTP response Content-Type is not allowed."
             );
         }
 
@@ -393,7 +592,7 @@ namespace webscout::crawler
         }
 
         const CURLcode statusResult = curl_easy_getinfo(
-            handle.get(),
+            handle.handle,
             CURLINFO_RESPONSE_CODE,
             &context.response.statusCode
         );
@@ -409,7 +608,7 @@ namespace webscout::crawler
         char *effectiveUrl = nullptr;
 
         if (curl_easy_getinfo(
-                handle.get(),
+                handle.handle,
                 CURLINFO_EFFECTIVE_URL,
                 &effectiveUrl) == CURLE_OK &&
             effectiveUrl != nullptr)

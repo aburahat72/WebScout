@@ -93,4 +93,42 @@ namespace webscout::crawler
             );
         }
     }
+
+    TEST(HttpClientIntegration, AllowsConfiguredContentTypeAcrossRedirect)
+    {
+        HttpClientOptions options;
+        options.allowedContentTypes = {"text/html", "application/xhtml+xml"};
+
+        HttpClient client{options};
+        const auto response = client.get(baseUrl() + "/redirect-to-html");
+
+        EXPECT_EQ(response.statusCode, 200);
+        EXPECT_NE(response.body.find("<h1>WebScout</h1>"), std::string::npos);
+    }
+
+    TEST(HttpClientIntegration, RejectsDisallowedContentType)
+    {
+        HttpClientOptions options;
+        options.allowedContentTypes = {"text/html"};
+
+        HttpClient client{options};
+
+        EXPECT_THROW(
+            (void)client.get(baseUrl() + "/pdf"),
+            errors::Error
+        );
+    }
+
+    TEST(HttpClientIntegration, ReusesClientAcrossMultipleRequests)
+    {
+        HttpClient client;
+
+        const auto first = client.get(baseUrl() + "/ok");
+        const auto second = client.get(baseUrl() + "/html");
+
+        EXPECT_EQ(first.statusCode, 200);
+        EXPECT_EQ(first.body, "WebScout integration response");
+        EXPECT_EQ(second.statusCode, 200);
+        EXPECT_NE(second.body.find("WebScout"), std::string::npos);
+    }
 } // namespace webscout::crawler

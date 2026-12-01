@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace webscout::crawler
 {
@@ -20,6 +22,9 @@ namespace webscout::crawler
         long maxRedirects{5};
 
         std::string userAgent{"WebScout/0.1.0"};
+
+        // Optional MIME types (e.g. "text/html", "text/*"); empty allows all.
+        std::vector<std::string> allowedContentTypes{};
     };
 
     class HttpClient
@@ -31,6 +36,9 @@ namespace webscout::crawler
         HttpResponse get(std::string_view url) const;
 
     private:
+        struct HandlePool;
+
         HttpClientOptions options_;
+        std::shared_ptr<HandlePool> handlePool_;
     };
 } // namespace webscout::crawler

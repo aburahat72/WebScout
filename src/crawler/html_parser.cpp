@@ -12,6 +12,7 @@
 #include <climits>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -26,6 +27,15 @@ namespace
     using webscout::errors::ErrorCode;
 
     constexpr std::string_view ReplacementCharacter = "\xEF\xBF\xBD";
+
+    void ensureXmlParserInitialized()
+    {
+        static std::once_flag initialized;
+        std::call_once(initialized, []()
+        {
+            xmlInitParser();
+        });
+    }
 
     struct XmlDocDeleter
     {
@@ -282,7 +292,7 @@ namespace
         return {1, false};
     }
 
-    void appendNormalized(
+    bool appendNormalized(
         std::string &output,
         std::string_view value,
         std::size_t maximumBytes,
@@ -320,7 +330,7 @@ namespace
 
             if (required > maximumBytes - output.size())
             {
-                break;
+                return false;
             }
 
             if (pendingSpace && !output.empty())
@@ -333,6 +343,8 @@ namespace
 
             position += decoded.valid ? decoded.length : 1U;
         }
+
+        return true;
     }
 
     void appendSeparator(bool &pendingSpace, const std::string &output)
@@ -365,8 +377,9 @@ namespace
         stack.push_back({root, false});
 
         bool pendingSpace = false;
+        bool truncated = false;
 
-        while (!stack.empty() && output.size() < maximumBytes)
+        while (!stack.empty() && !truncated && output.size() < maximumBytes)
         {
             const TraversalEntry entry = stack.back();
             stack.pop_back();
@@ -399,11 +412,15 @@ namespace
             {
                 if (node->content != nullptr)
                 {
-                    appendNormalized(
-                        output,
-                        reinterpret_cast<const char *>(node->content),
-                        maximumBytes,
-                        pendingSpace);
+                    if (!appendNormalized(
+                            output,
+                            reinterpret_cast<const char *>(node->content),
+                            maximumBytes,
+                            pendingSpace))
+                    {
+                        truncated = true;
+                        break;
+                    }
                 }
             }
 
@@ -427,6 +444,12 @@ namespace
 
         for (xmlNode *node = root; node != nullptr; )
         {
+            if (isSkippedElement(node))
+            {
+                node = afterSubtree(node, root);
+                continue;
+            }
+
             if (isElement(node, name))
             {
                 return node;
@@ -438,14 +461,22 @@ namespace
         return nullptr;
     }
 
-    bool hasToken(std::string_view values, std::string_view token)
+    bool hasToken(
+        std::string_view values,
+        std::string_view token,
+        bool splitCommas = false)
     {
+        const auto isDelimiter = [splitCommas](unsigned char ch)
+        {
+            return isSpace(ch) || (splitCommas && ch == ',');
+        };
+
         std::size_t position = 0;
 
         while (position < values.size())
         {
             while (position < values.size() &&
-                   isSpace(static_cast<unsigned char>(values[position])))
+                   isDelimiter(static_cast<unsigned char>(values[position])))
             {
                 ++position;
             }
@@ -453,7 +484,7 @@ namespace
             const std::size_t start = position;
 
             while (position < values.size() &&
-                   !isSpace(static_cast<unsigned char>(values[position])))
+                   !isDelimiter(static_cast<unsigned char>(values[position])))
             {
                 ++position;
             }
@@ -645,18 +676,49 @@ namespace
 
         for (xmlNode *node = root; node != nullptr; )
         {
-            if (isElement(node, "meta") &&
-                lower(property(node, "name")) == "description" &&
-                result.description.empty())
+            if (isSkippedElement(node))
             {
-                const std::string content = property(node, "content");
-                bool pendingSpace = false;
+                node = afterSubtree(node, root);
+                continue;
+            }
 
-                appendNormalized(
-                    result.description,
-                    content,
-                    options.maxMetadataTextBytes,
-                    pendingSpace);
+            if (isElement(node, "meta"))
+            {
+                const std::string metaName = lower(property(node, "name"));
+
+                if (metaName == "description" && result.description.empty())
+                {
+                    const std::string content = property(node, "content");
+                    bool pendingSpace = false;
+
+                    (void)appendNormalized(
+                        result.description,
+                        content,
+                        options.maxMetadataTextBytes,
+                        pendingSpace);
+                }
+                else if (metaName == "robots")
+                {
+                    const std::string content = property(node, "content");
+
+                    if (hasToken(content, "none", true))
+                    {
+                        result.noIndex = true;
+                        result.noFollow = true;
+                    }
+                    else
+                    {
+                        if (hasToken(content, "noindex", true))
+                        {
+                            result.noIndex = true;
+                        }
+
+                        if (hasToken(content, "nofollow", true))
+                        {
+                            result.noFollow = true;
+                        }
+                    }
+                }
             }
 
             node = nextNode(node, root);
@@ -667,6 +729,12 @@ namespace
 
         for (xmlNode *node = root; node != nullptr; )
         {
+            if (isSkippedElement(node))
+            {
+                node = afterSubtree(node, root);
+                continue;
+            }
+
             if (isElement(node, "link") &&
                 hasToken(property(node, "rel"), "canonical"))
             {
@@ -748,6 +816,8 @@ HtmlParser::HtmlParser(HtmlParserOptions options)
             ErrorCode::INVALID_ARGUMENT,
             "HTML parser limits must be greater than zero");
     }
+
+    ensureXmlParserInitialized();
 }
 
 ParsedDocument HtmlParser::parse(
@@ -792,6 +862,8 @@ ParsedDocument HtmlParser::parse(
             ErrorCode::INVALID_ARGUMENT,
             "HTML encoding name is invalid");
     }
+
+    ensureXmlParserInitialized();
 
     const std::string source(sourceUrl);
     const std::string encodingName(encoding);

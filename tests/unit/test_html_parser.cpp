@@ -576,3 +576,60 @@ TEST(HtmlParserTest, IgnoresBaseHrefInsideTemplate)
     ASSERT_EQ(result.links.size(), 1U);
     EXPECT_EQ(result.links[0].url, "https://example.com/page");
 }
+
+TEST(HtmlParserTest, StopsTextExtractionAtUtf8TruncationBoundary)
+{
+    HtmlParserOptions options;
+    options.maxTextBytes = 4;
+
+    HtmlParser parser(options);
+
+    const auto result = parser.parse(
+        "<html><head><meta charset='UTF-8'></head>"
+        "<body><span>abc</span><span>😀</span><span>z</span></body></html>",
+        "https://example.com/");
+
+    EXPECT_EQ(result.text, "abc");
+}
+
+TEST(HtmlParserTest, IgnoresMetadataInsideSkippedElements)
+{
+    HtmlParser parser;
+
+    const auto result = parser.parse(
+        "<html><head>"
+        "<template><title>Template Title</title>"
+        "<meta name='description' content='Template Desc'>"
+        "<link rel='canonical' href='https://evil.example/tpl'></template>"
+        "</head><body>"
+        "<svg><title>Icon Title</title></svg>"
+        "</body></html>",
+        "https://example.com/");
+
+    EXPECT_TRUE(result.title.empty());
+    EXPECT_TRUE(result.description.empty());
+    EXPECT_TRUE(result.canonicalUrl.empty());
+}
+
+TEST(HtmlParserTest, ExtractsRobotsMetaDirectives)
+{
+    HtmlParser parser;
+
+    const auto directives = parser.parse(
+        "<html><head>"
+        "<meta name='robots' content='noindex, NOFOLLOW'>"
+        "</head><body>Text</body></html>",
+        "https://example.com/");
+
+    EXPECT_TRUE(directives.noIndex);
+    EXPECT_TRUE(directives.noFollow);
+
+    const auto noneDirective = parser.parse(
+        "<html><head>"
+        "<meta name='robots' content='none'>"
+        "</head><body>Text</body></html>",
+        "https://example.com/");
+
+    EXPECT_TRUE(noneDirective.noIndex);
+    EXPECT_TRUE(noneDirective.noFollow);
+}

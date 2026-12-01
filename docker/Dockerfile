@@ -21,7 +21,9 @@ RUN apt-get update && apt-get install -y \
     clang-tidy \
     libgtest-dev \
     libcurl4-openssl-dev \
+    libxml2-dev \
     libbenchmark-dev \
+    python3 \
     tree \
     && rm -rf /var/lib/apt/lists/*
 

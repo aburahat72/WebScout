@@ -96,4 +96,18 @@ namespace webscout::crawler
             errors::Error
         );
     }
+
+    TEST(HttpClientTest, RejectsEmptyAllowedContentTypeEntry)
+    {
+        HttpClientOptions options;
+        options.allowedContentTypes = {"text/html", "   "};
+
+        EXPECT_THROW(
+            ([&options] {
+                HttpClient client{options};
+                (void)client;
+            }()),
+            errors::Error
+        );
+    }
 } // namespace webscout::crawler

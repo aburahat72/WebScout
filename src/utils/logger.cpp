@@ -125,7 +125,11 @@ namespace webscout::utils
 
         std::tm localTime{};
 
+#ifdef _WIN32
+        localtime_s(&localTime, &currentTime);
+#else
         localtime_r(&currentTime, &localTime);
+#endif
 
         std::ostringstream stream;
 

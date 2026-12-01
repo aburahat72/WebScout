@@ -21,6 +21,8 @@ namespace webscout::crawler
         std::string description;
         std::string canonicalUrl;
         std::string language;
+        bool noIndex{false};
+        bool noFollow{false};
         std::vector<ParsedLink> links;
     };
 
