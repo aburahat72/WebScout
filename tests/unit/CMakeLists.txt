@@ -8,6 +8,7 @@ add_executable(webscout_unit_tests
     test_document_store.cpp
     test_http_client.cpp
     test_html_parser.cpp
+    test_inverted_index.cpp
     test_robots_txt.cpp
     test_tokenizer.cpp
     test_url.cpp
