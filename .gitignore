@@ -19,3 +19,6 @@ Thumbs.db
 
 # Sanitizer builds
 build-sanitize/
+
+# Runtime data and generated indexes
+/data/
