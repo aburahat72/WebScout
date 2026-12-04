@@ -83,5 +83,11 @@ jobs:
           fi
 
       - name: Refresh Render Backend (if Deploy Hook configured)
-        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
-        run: curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+        env:
+          RENDER_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "${RENDER_HOOK:-}" ]; then
+            curl -fsSL -X POST "$RENDER_HOOK"
+          else
+            echo "RENDER_DEPLOY_HOOK_URL not set; skipping Render refresh."
+          fi

@@ -72,19 +72,27 @@ jobs:
           node-version: 22
 
       - name: Trigger Render Backend Deploy (if configured)
-        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        env:
+          RENDER_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+          if [ -z "${RENDER_HOOK:-}" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL not set; skipping manual hook."
+            exit 0
+          fi
+          curl -fsSL -X POST "$RENDER_HOOK"
           echo "Triggered Render deploy."
 
       - name: Deploy Frontend to Vercel (with Smoke Test & Rollback)
-        if: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_ORG_ID != '' && secrets.VERCEL_PROJECT_ID != '' }}
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VITE_API_BASE_URL: ${{ vars.PRODUCTION_API_URL }}
         run: |
+          if [ -z "${VERCEL_TOKEN:-}" ] || [ -z "${VERCEL_ORG_ID:-}" ] || [ -z "${VERCEL_PROJECT_ID:-}" ]; then
+            echo "Vercel CI secrets not configured; relying on Vercel Git integration."
+            exit 0
+          fi
           cd web
           npm ci
           npx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
@@ -99,9 +107,14 @@ jobs:
           fi
 
       - name: Smoke Check Live Backend API (if PRODUCTION_API_URL set)
-        if: ${{ vars.PRODUCTION_API_URL != '' }}
+        env:
+          PRODUCTION_API_URL: ${{ vars.PRODUCTION_API_URL }}
         run: |
-          API="${{ vars.PRODUCTION_API_URL }}"
+          if [ -z "${PRODUCTION_API_URL:-}" ]; then
+            echo "PRODUCTION_API_URL not set; skipping live backend smoke check."
+            exit 0
+          fi
+          API="$PRODUCTION_API_URL"
           for i in $(seq 1 18); do
             if curl -fsS "$API/api/health" | grep -q '"service":"webscout-server"'; then
               echo "Backend health OK."
