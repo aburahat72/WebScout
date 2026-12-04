@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { fetchCollections, searchIndex } from "./api/webscoutApi.js";
 import { HomeView } from "./components/HomeView.jsx";
-import { CrawlerModal, IndexStatsModal, JsonModal } from "./components/Modals.jsx";
+import { IndexStatsModal, JsonModal } from "./components/Modals.jsx";
 import { ResultsView } from "./components/ResultsView.jsx";
 
 function readUrlState() {
@@ -24,9 +24,9 @@ export function App() {
   const [activeCategory, setActiveCategory] = useState(initial.category);
   const [page, setPage] = useState(initial.page);
   const [searchOptions, setSearchOptions] = useState({
-    operator: "and",
+    operator: "auto",
     stem: false,
-    noStopWords: false,
+    noStopWords: true,
   });
 
   const [searchData, setSearchData] = useState(null);
@@ -34,7 +34,6 @@ export function App() {
   const [error, setError] = useState("");
 
   const [darkMode, setDarkMode] = useState(false);
-  const [crawlerOpen, setCrawlerOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [jsonOpen, setJsonOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -196,7 +195,6 @@ export function App() {
           error={error}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
-          onOpenCrawler={() => setCrawlerOpen(true)}
           onOpenStats={() => setStatsOpen(true)}
           onOpenJson={() => setJsonOpen(true)}
           onToast={setToast}
@@ -213,31 +211,15 @@ export function App() {
           onCollectionChange={handleCollectionChange}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
-          onOpenCrawler={() => setCrawlerOpen(true)}
           onOpenStats={() => setStatsOpen(true)}
           onToast={setToast}
         />
       )}
 
-      <CrawlerModal
-        open={crawlerOpen}
-        onClose={() => setCrawlerOpen(false)}
-        defaultCollection={collection}
-        onCrawlCompleted={(crawledCol) => {
-          loadCollections();
-          setCollection(crawledCol);
-          setToast(`Crawl & index complete in '${crawledCol}'.`);
-        }}
-      />
-
       <IndexStatsModal
         open={statsOpen}
         onClose={() => setStatsOpen(false)}
         collection={collection}
-        onRebuilt={() => {
-          loadCollections();
-          setToast(`Rebuilt index '${collection}'.`);
-        }}
       />
 
       <JsonModal

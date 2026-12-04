@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "../../shared/errors.js";
 import { clearBinaryReaderCaches } from "../../shared/binaryReaders.js";
@@ -8,8 +9,8 @@ function validateSeedUrls(urls) {
   if (!Array.isArray(urls) || urls.length === 0) {
     throw new AppError(400, "INVALID_SEEDS", "Provide at least one HTTP or HTTPS seed URL.");
   }
-  if (urls.length > 20) {
-    throw new AppError(400, "TOO_MANY_SEEDS", "A maximum of 20 seed URLs is allowed per crawl job.");
+  if (urls.length > 500) {
+    throw new AppError(400, "TOO_MANY_SEEDS", "A maximum of 500 seed URLs is allowed per crawl job.");
   }
 
   return urls.map((raw) => {
@@ -57,6 +58,41 @@ export class CrawlerService {
     return [...this.jobOrder].reverse().map((id) => this.jobs.get(id));
   }
 
+  async listSeedPresets() {
+    const seedsDir = path.join(this.config.repoRoot, "config", "seeds");
+    let files = [];
+    try {
+      files = await fs.readdir(seedsDir);
+    } catch {
+      return [];
+    }
+
+    const presets = [];
+    for (const file of files.sort()) {
+      if (!file.endsWith(".txt")) continue;
+      const content = await fs.readFile(path.join(seedsDir, file), "utf8");
+      const urls = content
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"));
+      const id = file.replace(/\.txt$/i, "");
+      presets.push({
+        id,
+        label:
+          id === "essential-web"
+            ? `Essential Global & India (${urls.length})`
+            : id === "general-knowledge"
+              ? `Tech & Knowledge (${urls.length})`
+              : id === "uidai"
+                ? "UIDAI Portal (EN)"
+                : id,
+        collection: id === "uidai" ? "uidai" : "index",
+        urls,
+      });
+    }
+    return presets;
+  }
+
   getJob(jobId) {
     const job = this.jobs.get(jobId);
     if (!job) {
@@ -83,7 +119,7 @@ export class CrawlerService {
 
     const seeds = validateSeedUrls(payload.seedUrls);
     const collection = sanitizeCollectionName(payload.collection, this.config.defaultCollection);
-    const maxPages = Math.max(1, Math.min(250, Number.parseInt(payload.maxPages ?? 20, 10) || 20));
+    const maxPages = Math.max(1, Math.min(500, Number.parseInt(payload.maxPages ?? 30, 10) || 30));
     const maxDepth = Math.max(0, Math.min(5, Number.parseInt(payload.maxDepth ?? 2, 10) || 2));
     const threads = Math.max(1, Math.min(8, Number.parseInt(payload.threads ?? 2, 10) || 2));
     const delayMs = Math.max(50, Math.min(10_000, Number.parseInt(payload.delayMs ?? 300, 10) || 300));

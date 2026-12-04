@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { createApp } from "../src/app.js";
 import { REPO_ROOT } from "../src/config/env.js";
+import { parseQueryIntent } from "../src/modules/search/liveFallback.js";
 import {
   readCrawlSummary,
   readDocumentStoreStats,
@@ -107,12 +108,243 @@ test("Express modular monolith routes handle stats, suggest, search, and validat
       assert.equal(cachedPayload.cached, true);
     }
 
-    const badCrawlRes = await fetch(`${baseUrl}/api/crawl`, {
+    // Public crawl & index rebuild are blocked (403) when ADMIN_API_KEY is unset.
+    const publicCrawlRes = await fetch(`${baseUrl}/api/crawl`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seedUrls: ["https://example.com"] }),
+    });
+    assert.equal(publicCrawlRes.status, 403);
+
+    const publicRebuildRes = await fetch(`${baseUrl}/api/index/rebuild`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collection: "index" }),
+    });
+    assert.equal(publicRebuildRes.status, 403);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Google-style query relaxation, URL normalization, and live fallback work together", async () => {
+  const wikiIntent = parseQueryIntent("https://en.wikipedia.org/wiki/Artificial_intelligence");
+  assert.equal(wikiIntent.isUrl, true);
+  assert.equal(wikiIntent.wikiTitle, "Artificial intelligence");
+  assert.equal(wikiIntent.engineQuery, "Artificial intelligence");
+
+  const calls = [];
+  const mockRunner = {
+    async detectExecutionTarget() {
+      return { type: "local", bin: "/mock/webscout" };
+    },
+    toContainerPath(p) {
+      return p;
+    },
+    async run(args) {
+      calls.push(args);
+      const query = args[1];
+      const hasOr = args.includes("--or");
+      const hasNoStop = args.includes("--no-stopwords");
+
+      // Simulate stopword-only query ("why"): fails with --no-stopwords, matches when relaxed
+      if (query === "why" && hasNoStop) {
+        return {
+          stdout: JSON.stringify({ totalHits: 0, queryTimeMicros: 50, normalizedTerms: [], results: [] }),
+          stderr: "",
+        };
+      }
+      if (query === "why" && !hasNoStop) {
+        return {
+          stdout: JSON.stringify({
+            totalHits: 1,
+            queryTimeMicros: 90,
+            normalizedTerms: ["why"],
+            results: [
+              {
+                docId: 3,
+                score: 1.5,
+                url: "https://developer.mozilla.org/en-US/docs/Learn",
+                title: "Learn web development | MDN",
+                snippet: "[Why] learn web standards.",
+              },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+
+      // Simulate multi-word query returning 0 in AND mode, 1 in OR fallback
+      if (query === "compiler engine" && !hasOr) {
+        return {
+          stdout: JSON.stringify({ totalHits: 0, queryTimeMicros: 80, normalizedTerms: ["compiler", "engine"], results: [] }),
+          stderr: "",
+        };
+      }
+      if (query === "compiler engine" && hasOr) {
+        return {
+          stdout: JSON.stringify({
+            totalHits: 1,
+            queryTimeMicros: 110,
+            normalizedTerms: ["compiler", "engine"],
+            results: [
+              {
+                docId: 2,
+                score: 2.1,
+                url: "https://en.wikipedia.org/wiki/Search_engine",
+                title: "Search engine - Wikipedia",
+                snippet: "A web search [engine].",
+              },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+
+      // Unindexed topic triggers live fallback
+      return {
+        stdout: JSON.stringify({ totalHits: 0, queryTimeMicros: 40, normalizedTerms: ["quantum"], results: [] }),
+        stderr: "",
+      };
+    },
+  };
+
+  const mockLiveFallback = {
+    async searchLiveWeb({ queryIntent, parseDisplayMeta }) {
+      const url = "https://en.wikipedia.org/wiki/Quantum_computing";
+      return {
+        totalHits: 1,
+        normalizedTerms: [queryIntent.engineQuery.toLowerCase()],
+        results: [
+          {
+            docId: "live-0",
+            score: 9.5,
+            url,
+            title: "Quantum computing - Wikipedia",
+            description: "Quantum computing uses quantum-mechanical phenomena.",
+            snippet: "[Quantum] computing uses quantum mechanics.",
+            source: "live-web",
+            ...parseDisplayMeta(url),
+          },
+        ],
+        summaryCard: {
+          title: "Quantum computing",
+          subtitle: "Wikipedia · Live Web Fallback",
+          url,
+          description: "Quantum computing uses quantum-mechanical phenomena.",
+          keyPoints: [],
+        },
+      };
+    },
+    async fetchLiveSuggestions() {
+      return [{ term: "Quantum computing", docFreq: null, source: "live-web" }];
+    },
+  };
+
+  const { app } = createApp({
+    runner: mockRunner,
+    liveFallback: mockLiveFallback,
+    adminApiKey: "test-secret",
+  });
+  const server = app.listen(0);
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const unauthPresets = await fetch(`${baseUrl}/api/crawl/presets`);
+    assert.equal(unauthPresets.status, 401);
+
+    const presetsRes = await fetch(`${baseUrl}/api/crawl/presets`, {
+      headers: { "x-admin-key": "test-secret" },
+    });
+    const presetsJson = await presetsRes.json();
+    assert.equal(presetsRes.status, 200);
+    assert.ok(presetsJson.presets.some((p) => p.id === "general-knowledge" && p.urls.length >= 20));
+    assert.ok(presetsJson.presets.some((p) => p.id === "essential-web" && p.urls.length >= 75));
+
+    const badCrawlRes = await fetch(`${baseUrl}/api/crawl`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-key": "test-secret",
+      },
       body: JSON.stringify({ seedUrls: ["ftp://bad.example"] }),
     });
     assert.equal(badCrawlRes.status, 400);
+
+    // Official brand/service searches rank the exact official site #1 above Wikipedia.
+    const officialChecks = [
+      ["meesho", "https://www.meesho.com/"],
+      ["flipkart", "https://www.flipkart.com/"],
+      ["amazon", "https://www.amazon.in/"],
+      ["aadhar card", "https://uidai.gov.in/en/"],
+      ["pan card", "https://www.incometax.gov.in/iec/foportal/"],
+      ["chat gpt", "https://chatgpt.com/"],
+      ["gemini", "https://gemini.google.com/"],
+      ["claude", "https://claude.ai/"],
+      ["deepseek", "https://www.deepseek.com/"],
+      ["razorpay", "https://razorpay.com/"],
+      ["apple", "https://www.apple.com/"],
+      ["maps", "https://maps.google.com/"],
+      ["github", "https://github.com/"],
+      ["mdn docs", "https://developer.mozilla.org/en-US/"],
+    ];
+    for (const [q, expectedUrl] of officialChecks) {
+      const r = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent(q)}&collection=index`);
+      const j = await r.json();
+      assert.equal(r.status, 200);
+      assert.equal(j.results[0].url, expectedUrl, `Expected ${expectedUrl} at #1 for "${q}"`);
+      assert.equal(j.results[0].source, "official-seed");
+    }
+
+    const meeshoSug = await (await fetch(`${baseUrl}/api/suggest?q=meesh&collection=index`)).json();
+    assert.equal(meeshoSug.suggestions[0].term, "Meesho");
+
+    const whyRes = await fetch(`${baseUrl}/api/search?q=why&collection=index`);
+    const whyJson = await whyRes.json();
+    assert.equal(whyRes.status, 200);
+    assert.equal(whyJson.totalHits, 1);
+    assert.equal(whyJson.matchStrategy, "stopword-relaxed");
+
+    // Explicit fallback=false isolates pure local C++20 OR relaxation.
+    const orRes = await fetch(
+      `${baseUrl}/api/search?q=${encodeURIComponent("compiler engine")}&collection=index&fallback=false`
+    );
+    const orJson = await orRes.json();
+    assert.equal(orRes.status, 200);
+    assert.equal(orJson.totalHits, 1);
+    assert.equal(orJson.sourceMode, "local-index");
+    assert.equal(orJson.operator, "or");
+    assert.equal(orJson.matchStrategy, "or-fallback");
+
+    // Typo in pure local mode produces Did-You-Mean from lexicon.bin.
+    const typoRes = await fetch(`${baseUrl}/api/search?q=serch&collection=index&fallback=false`);
+    const typoJson = await typoRes.json();
+    assert.equal(typoRes.status, 200);
+    assert.equal(typoJson.totalHits, 0);
+    assert.equal(typoJson.didYouMean, "search");
+
+    // Safety net is ON by default so missed/unindexed searches never fail.
+    const hybridRes = await fetch(
+      `${baseUrl}/api/search?q=${encodeURIComponent("compiler engine")}&collection=index`
+    );
+    const hybridJson = await hybridRes.json();
+    assert.equal(hybridRes.status, 200);
+    assert.equal(hybridJson.sourceMode, "hybrid");
+    assert.equal(hybridJson.matchStrategy, "or-live-hybrid");
+
+    const liveRes = await fetch(
+      `${baseUrl}/api/search?q=${encodeURIComponent("quantum computing")}&collection=index`
+    );
+    const liveJson = await liveRes.json();
+    assert.equal(liveRes.status, 200);
+    assert.equal(liveJson.sourceMode, "live-web");
+    assert.equal(liveJson.results[0].url, "https://en.wikipedia.org/wiki/Quantum_computing");
+
+    const sugRes = await fetch(`${baseUrl}/api/suggest?q=quantum&collection=index`);
+    const sugJson = await sugRes.json();
+    assert.equal(sugRes.status, 200);
+    assert.ok(sugJson.suggestions.some((s) => s.term === "Quantum computing"));
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

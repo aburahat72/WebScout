@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../../shared/errors.js";
 
-export function createIndexRouter(indexService) {
+export function createIndexRouter(indexService, requireAdmin) {
   const router = Router();
 
   router.get(
@@ -22,6 +22,7 @@ export function createIndexRouter(indexService) {
 
   router.post(
     "/rebuild",
+    requireAdmin || ((_req, _res, next) => next()),
     asyncHandler(async (req, res) => {
       const result = await indexService.rebuildIndex(req.body ?? {});
       res.json(result);

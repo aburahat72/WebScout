@@ -1,0 +1,104 @@
+# Essential Real-World WebScout Seed Links (Everyday Human Needs + Developer + AI + Shopping + Gov)
+# Use with: webscout crawl $(grep -v '^#' config/seeds/essential-web.txt | xargs) --max-pages 500 --max-depth 2 --auto-index
+
+# Government, Identity & Citizen Portals
+https://uidai.gov.in/en/
+https://myaadhaar.uidai.gov.in/
+https://www.incometax.gov.in/iec/foportal/
+https://www.onlineservices.nsdl.com/paam/endUserRegisterContact.html
+https://www.pan.utiitsl.com/
+https://www.digilocker.gov.in/
+https://www.passportindia.gov.in/
+https://parivahan.gov.in/
+https://www.epfindia.gov.in/
+https://www.india.gov.in/
+
+# AI Assistants & Platforms
+https://chatgpt.com/
+https://openai.com/
+https://gemini.google.com/
+https://ai.google.dev/
+https://claude.ai/
+https://www.anthropic.com/
+https://www.deepseek.com/
+https://chat.deepseek.com/
+https://www.perplexity.ai/
+https://huggingface.co/
+
+# Shopping & Food Delivery
+https://www.meesho.com/
+https://www.flipkart.com/
+https://www.amazon.in/
+https://www.amazon.com/
+https://www.myntra.com/
+https://www.ajio.com/
+https://www.nykaa.com/
+https://blinkit.com/
+https://www.zomato.com/
+https://www.swiggy.com/
+
+# Payments & Finance
+https://razorpay.com/
+https://stripe.com/
+https://www.paypal.com/
+https://www.phonepe.com/
+https://paytm.com/
+https://www.npci.org.in/
+https://zerodha.com/
+https://groww.in/
+
+# Hardware, OS & Maps
+https://www.apple.com/
+https://developer.apple.com/
+https://www.microsoft.com/
+https://maps.google.com/
+https://www.openstreetmap.org/
+
+# Developer, Cloud & Learning
+https://github.com/
+https://docs.github.com/en
+https://developer.mozilla.org/en-US/
+https://stackoverflow.com/
+https://docs.python.org/3/
+https://nodejs.org/en
+https://react.dev/
+https://tailwindcss.com/
+https://www.typescriptlang.org/
+https://en.cppreference.com/w/cpp
+https://www.docker.com/
+https://kubernetes.io/
+https://vercel.com/
+https://render.com/
+https://railway.com/
+https://www.cloudflare.com/
+https://www.npmjs.com/
+https://pypi.org/
+https://www.geeksforgeeks.org/
+https://leetcode.com/
+https://www.w3schools.com/
+
+# Productivity, Jobs, Travel, News, Health & Media
+https://www.youtube.com/
+https://mail.google.com/
+https://drive.google.com/
+https://www.canva.com/
+https://www.figma.com/
+https://www.notion.so/
+https://www.linkedin.com/
+https://www.naukri.com/
+https://www.indeed.com/
+https://www.irctc.co.in/
+https://www.makemytrip.com/
+https://www.uber.com/
+https://en.wikipedia.org/wiki/Main_Page
+https://www.khanacademy.org/
+https://www.coursera.org/
+https://www.bbc.com/news
+https://www.reuters.com/
+https://weather.com/
+https://www.who.int/
+https://www.1mg.com/
+https://www.reddit.com/
+https://www.netflix.com/
+https://open.spotify.com/
+https://web.whatsapp.com/

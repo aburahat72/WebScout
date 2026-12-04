@@ -35,9 +35,9 @@ export function searchIndex({
   collection,
   limit = 10,
   offset = 0,
-  operator = "and",
+  operator = "auto",
   stem = false,
-  noStopWords = false,
+  noStopWords = true,
 }) {
   const params = new URLSearchParams({
     q,
@@ -67,6 +67,10 @@ export function startCrawl(payload) {
 
 export function fetchCrawlJob(jobId) {
   return request(`/api/crawl/${encodeURIComponent(jobId)}`);
+}
+
+export function fetchCrawlPresets() {
+  return request("/api/crawl/presets");
 }
 
 export function rebuildIndex(payload) {

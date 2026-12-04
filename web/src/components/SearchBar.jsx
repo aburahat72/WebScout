@@ -210,7 +210,9 @@ export function SearchBar({
                 <span>{item.term}</span>
               </span>
               <span className="text-[11px] font-mono text-slate-400">
-                {item.docFreq} {item.docFreq === 1 ? "doc" : "docs"}
+                {item.docFreq != null
+                  ? `${item.docFreq} ${item.docFreq === 1 ? "doc" : "docs"}`
+                  : "web"}
               </span>
             </button>
           ))}

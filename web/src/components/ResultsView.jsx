@@ -21,7 +21,6 @@ import {
   Share2,
   Sparkles,
   Sun,
-  User,
 } from "lucide-react";
 import { SearchBar } from "./SearchBar.jsx";
 import { WebScoutEmblem, WebScoutWordmark } from "./WebScoutLogo.jsx";
@@ -85,6 +84,7 @@ export function ResultsView({
   darkMode,
   onToggleDarkMode,
   onOpenCrawler,
+  onOpenCrawlerWithUrl,
   onOpenStats,
   onOpenJson,
   onToast,
@@ -162,21 +162,6 @@ export function ResultsView({
             </div>
 
             <div className="flex items-center gap-2.5">
-              {collections.length > 0 && (
-                <select
-                  aria-label="Index collection"
-                  value={collection}
-                  onChange={(e) => onCollectionChange(e.target.value)}
-                  className="text-xs font-medium px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500"
-                >
-                  {collections.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      Index: {c.name} ({c.documentCount})
-                    </option>
-                  ))}
-                </select>
-              )}
-
               <button
                 type="button"
                 onClick={onToggleDarkMode}
@@ -184,15 +169,6 @@ export function ResultsView({
                 className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 {darkMode ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenCrawler}
-                className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-[13px] font-medium text-slate-700 dark:text-slate-200 shadow-xs"
-              >
-                <User className="w-3.5 h-3.5 text-slate-500" />
-                <span>Sign In</span>
               </button>
             </div>
           </div>
@@ -245,7 +221,7 @@ export function ResultsView({
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600 dark:text-slate-300 font-medium">Match mode</span>
                       <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
-                        {["and", "or"].map((op) => (
+                        {["auto", "and", "or"].map((op) => (
                           <button
                             key={op}
                             type="button"
@@ -341,6 +317,26 @@ export function ResultsView({
                 <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                   {data?.queryTimeMicros ?? 0} μs
                 </span>
+                {data?.sourceMode === "official-seed" && (
+                  <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                    Official Site
+                  </span>
+                )}
+                {data?.sourceMode === "live-web" && (
+                  <span className="text-xs px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                    Live Web Fallback
+                  </span>
+                )}
+                {data?.sourceMode === "hybrid" && (
+                  <span className="text-xs px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                    Hybrid Local + Web
+                  </span>
+                )}
+                {data?.matchStrategy === "or-fallback" && (
+                  <span className="text-xs px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                    Smart OR Match
+                  </span>
+                )}
                 {data?.cached && (
                   <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
                     cached
@@ -365,6 +361,24 @@ export function ResultsView({
                 </div>
               )}
 
+              {!loading && !error && data?.didYouMean && (
+                <div className="text-[14px] text-slate-600 dark:text-slate-300">
+                  {data.matchStrategy === "typo-auto-corrected"
+                    ? "Showing local C++20 results for: "
+                    : "Did you mean: "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQueryChange(data.didYouMean);
+                      onSearch(data.didYouMean);
+                    }}
+                    className="font-semibold italic text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    {data.didYouMean}
+                  </button>
+                </div>
+              )}
+
               {!loading && !error && filteredResults.length === 0 && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 bg-slate-50/70 dark:bg-slate-900/50">
                   <p className="text-[15px] font-medium text-slate-800 dark:text-slate-100">
@@ -372,7 +386,7 @@ export function ResultsView({
                     <span className="font-semibold">"{data?.query || query}"</span>.
                   </p>
                   <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
-                    Try switching from AND to OR mode, removing quotes, or crawling more seed pages into this index.
+                    Try switching from AND to OR mode, simplifying your search terms, or checking Index Telemetry.
                   </p>
                   <div className="mt-4 flex flex-wrap gap-2.5">
                     {activeCategory !== "all" && (
@@ -395,20 +409,13 @@ export function ResultsView({
                         Retry with OR mode
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={onOpenCrawler}
-                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
-                    >
-                      Crawl More Pages
-                    </button>
                   </div>
                 </div>
               )}
 
               {!loading &&
                 filteredResults.map((item) => (
-                  <article key={item.docId} className="group relative">
+                  <article key={item.url || item.docId} className="group relative">
                     {/* Site header & URL breadcrumb matching Image 2 */}
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -478,8 +485,18 @@ export function ResultsView({
 
                     {/* Compact BM25 / Matched Chips */}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
-                        BM25F {item.score.toFixed(3)}
+                      <span
+                        className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full border ${
+                          item.source === "official-seed"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {item.source === "official-seed"
+                          ? "Official Site"
+                          : item.source === "live-web"
+                            ? "Live Web"
+                            : `BM25F ${item.score.toFixed(3)}`}
                       </span>
                       {(data?.normalizedTerms || []).slice(0, 4).map((t) => (
                         <button

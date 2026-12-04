@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { loadConfig } from "./config/env.js";
 import { LruTtlCache } from "./shared/cache.js";
-import { errorHandler, notFoundHandler } from "./shared/errors.js";
+import { createAdminGuard, errorHandler, notFoundHandler } from "./shared/errors.js";
 import { WebscoutRunner } from "./shared/webscoutRunner.js";
 
 import { CrawlerService } from "./modules/crawler/crawler.service.js";
@@ -22,7 +22,12 @@ export function createApp(configOverrides = {}) {
   const searchCache = new LruTtlCache({ maxEntries: 256, ttlMs: 30_000 });
 
   const indexService = new IndexService({ config, runner, searchCache });
-  const searchService = new SearchService({ config, runner, searchCache });
+  const searchService = new SearchService({
+    config,
+    runner,
+    searchCache,
+    liveFallback: configOverrides.liveFallback,
+  });
   const crawlerService = new CrawlerService({ config, runner, searchCache });
 
   const app = express();
@@ -35,10 +40,12 @@ export function createApp(configOverrides = {}) {
   app.use(cors({ origin: corsOrigins }));
   app.use(express.json({ limit: "1mb" }));
 
+  const requireAdmin = createAdminGuard(config.adminApiKey);
+
   // Modular Monolith API modules
   app.use("/api/health", createHealthRouter({ runner, indexService, crawlerService }));
-  app.use("/api/index", createIndexRouter(indexService));
-  app.use("/api/crawl", createCrawlerRouter(crawlerService));
+  app.use("/api/index", createIndexRouter(indexService, requireAdmin));
+  app.use("/api/crawl", createCrawlerRouter(crawlerService, requireAdmin));
   app.use("/api", createSearchRouter(searchService));
 
   // Optional static React build serving for single-container deployment

@@ -1,13 +1,25 @@
 import { Router } from "express";
 import { asyncHandler } from "../../shared/errors.js";
 
-export function createCrawlerRouter(crawlerService) {
+export function createCrawlerRouter(crawlerService, requireAdmin) {
   const router = Router();
+
+  if (requireAdmin) {
+    router.use(requireAdmin);
+  }
 
   router.get(
     "/",
     asyncHandler(async (_req, res) => {
       res.json({ jobs: crawlerService.listJobs() });
+    })
+  );
+
+  router.get(
+    "/presets",
+    asyncHandler(async (_req, res) => {
+      const presets = await crawlerService.listSeedPresets();
+      res.json({ presets });
     })
   );
 

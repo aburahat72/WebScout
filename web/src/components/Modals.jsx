@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   fetchCrawlJob,
+  fetchCrawlPresets,
   fetchIndexStats,
   rebuildIndex,
   startCrawl,
@@ -20,19 +21,32 @@ export function CrawlerModal({
   open,
   onClose,
   defaultCollection,
+  initialSeedsText,
   onCrawlCompleted,
 }) {
   const [seedsText, setSeedsText] = useState(
-    "https://developer.mozilla.org/en-US/docs/Web/HTTP\nhttps://en.wikipedia.org/wiki/Search_engine"
+    initialSeedsText ||
+      "https://developer.mozilla.org/en-US/docs/Web/HTTP\nhttps://en.wikipedia.org/wiki/Search_engine"
   );
+  const [presets, setPresets] = useState([]);
   const [collection, setCollection] = useState(defaultCollection || "index");
-  const [maxPages, setMaxPages] = useState(15);
+  const [maxPages, setMaxPages] = useState(30);
   const [maxDepth, setMaxDepth] = useState(1);
   const [sameOrigin, setSameOrigin] = useState(true);
   const [autoIndex, setAutoIndex] = useState(true);
   const [job, setJob] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (initialSeedsText) {
+      setSeedsText(initialSeedsText);
+    }
+    fetchCrawlPresets()
+      .then((res) => setPresets(res.presets || []))
+      .catch(() => {});
+  }, [open, initialSeedsText]);
 
   useEffect(() => {
     if (!job || job.status !== "running") return undefined;
@@ -102,29 +116,48 @@ export function CrawlerModal({
               <label className="font-medium text-slate-700 dark:text-slate-200">
                 Seed URLs (one per line)
               </label>
-              <div className="flex gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollection("index");
-                    setSeedsText(
-                      "https://developer.mozilla.org/en-US/docs/Web/HTTP\nhttps://en.wikipedia.org/wiki/Search_engine"
-                    );
-                  }}
-                  className="text-blue-600 hover:underline"
-                >
-                  MDN + Wiki
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollection("uidai");
-                    setSeedsText("https://uidai.gov.in/en/");
-                  }}
-                  className="text-blue-600 hover:underline"
-                >
-                  UIDAI (EN)
-                </button>
+              <div className="flex flex-wrap gap-2 text-xs">
+                {presets.length > 0 ? (
+                  presets.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setCollection(p.collection);
+                        setSeedsText(p.urls.join("\n"));
+                        setMaxPages(Math.max(30, Math.min(200, p.urls.length * 4)));
+                      }}
+                      className="text-blue-600 hover:underline"
+                    >
+                      {p.label}
+                    </button>
+                  ))
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollection("index");
+                        setSeedsText(
+                          "https://developer.mozilla.org/en-US/docs/Web/HTTP\nhttps://en.wikipedia.org/wiki/Search_engine"
+                        );
+                      }}
+                      className="text-blue-600 hover:underline"
+                    >
+                      MDN + Wiki
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollection("uidai");
+                        setSeedsText("https://uidai.gov.in/en/");
+                      }}
+                      className="text-blue-600 hover:underline"
+                    >
+                      UIDAI (EN)
+                    </button>
+                  </>
+                )}
               </div>
             </div>
             <textarea
@@ -154,7 +187,7 @@ export function CrawlerModal({
               <input
                 type="number"
                 min={1}
-                max={250}
+                max={500}
                 value={maxPages}
                 onChange={(e) => setMaxPages(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
@@ -393,16 +426,7 @@ export function IndexStatsModal({ open, onClose, collection, onRebuilt }) {
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
-          <button
-            type="button"
-            disabled={rebuilding}
-            onClick={handleRebuild}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${rebuilding ? "animate-spin" : ""}`} />
-            Rebuild Index from crawl.wscr
-          </button>
+        <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end items-center">
           <button
             type="button"
             onClick={onClose}

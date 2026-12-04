@@ -8,12 +8,10 @@ import {
   Home,
   Image as ImageIcon,
   MapPin,
-  MessageSquare,
   Moon,
   Newspaper,
   PlayCircle,
   Sun,
-  User,
   Youtube,
   Zap,
 } from "lucide-react";
@@ -134,16 +132,6 @@ export function HomeView({
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      onOpenCrawler();
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    Crawler Studio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreOpen(false);
                       onOpenStats();
                     }}
                     className="w-full text-left px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -157,21 +145,6 @@ export function HomeView({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {collections.length > 0 && (
-            <select
-              aria-label="Active index collection"
-              value={collection}
-              onChange={(e) => onCollectionChange(e.target.value)}
-              className="hidden sm:block text-xs font-medium px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-blue-500"
-            >
-              {collections.map((c) => (
-                <option key={c.name} value={c.name}>
-                  Index: {c.name} ({c.documentCount})
-                </option>
-              ))}
-            </select>
-          )}
-
           <button
             type="button"
             onClick={onToggleDarkMode}
@@ -179,15 +152,6 @@ export function HomeView({
             className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             {darkMode ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCrawler}
-            className="flex items-center gap-2 px-4 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-[13px] font-medium text-slate-700 dark:text-slate-200 shadow-sm transition-colors"
-          >
-            <User className="w-3.5 h-3.5 text-slate-500" />
-            <span>Sign In</span>
           </button>
         </div>
       </header>
@@ -303,14 +267,6 @@ export function HomeView({
             >
               <Github className="w-4 h-4" />
             </a>
-            <button
-              type="button"
-              onClick={onOpenCrawler}
-              title="Crawler Studio"
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              <MessageSquare className="w-4 h-4" />
-            </button>
             <a
               href="https://github.com/aburahat72/WebScout"
               target="_blank"
