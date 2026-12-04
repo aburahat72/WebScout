@@ -597,7 +597,19 @@ namespace webscout::core
             {
                 std::cout << "{\"totalHits\":" << response.totalHits
                           << ",\"queryTimeMicros\":" << response.queryTimeMicros
-                          << ",\"results\":[";
+                          << ",\"normalizedTerms\":[";
+
+                for (std::size_t i = 0; i < response.normalizedTerms.size(); ++i)
+                {
+                    if (i > 0)
+                    {
+                        std::cout << ',';
+                    }
+                    std::cout << '"' << escapeJson(response.normalizedTerms[i])
+                              << '"';
+                }
+
+                std::cout << "],\"results\":[";
 
                 for (std::size_t i = 0; i < response.results.size(); ++i)
                 {
@@ -611,6 +623,8 @@ namespace webscout::core
                               << ",\"score\":" << res.score
                               << ",\"url\":\"" << escapeJson(res.url) << '"'
                               << ",\"title\":\"" << escapeJson(res.title) << '"'
+                              << ",\"description\":\""
+                              << escapeJson(res.description) << '"'
                               << ",\"snippet\":\"" << escapeJson(res.snippet)
                               << "\"}";
                 }

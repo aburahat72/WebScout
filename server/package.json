@@ -1,0 +1,16 @@
+{
+  "name": "webscout-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Modular monolithic Node.js + Express backend for the WebScout C++20 search engine",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}

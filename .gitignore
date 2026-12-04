@@ -22,3 +22,10 @@ build-sanitize/
 
 # Runtime data and generated indexes
 /data/
+
+# Node / Express / React frontend
+node_modules/
+web/dist/
+.env
+.env.*
+!.env.example
