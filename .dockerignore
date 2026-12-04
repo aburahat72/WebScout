@@ -1,0 +1,15 @@
+.git
+.vscode
+.idea
+build
+build-sanitize
+data
+node_modules
+server/node_modules
+web/node_modules
+web/dist
+*.log
+*.tmp
+.env
+.env.*
+!.env.example

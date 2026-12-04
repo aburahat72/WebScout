@@ -1,0 +1,116 @@
+name: WebScout CI / CD & Rollback Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-cpp:
+    name: Build & Test C++20 Engine
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libcurl4-openssl-dev libxml2-dev libgtest-dev
+
+      - name: Configure & Build C++20 WebScout
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+
+      - name: Run C++ Unit Tests
+        run: ctest --test-dir build --output-on-failure -E "HttpClientIntegration"
+
+  verify-server:
+    name: Test Express Modular Monolith
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install & Test Server
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+
+  verify-web:
+    name: Build React + Tailwind UI
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install & Build Web
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+  deploy-and-verify:
+    name: Deploy & Verify Production (Auto-Rollback on Failure)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [verify-cpp, verify-server, verify-web]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Trigger Render Backend Deploy (if configured)
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        run: |
+          curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+          echo "Triggered Render deploy."
+
+      - name: Deploy Frontend to Vercel (with Smoke Test & Rollback)
+        if: ${{ secrets.VERCEL_TOKEN != '' && secrets.VERCEL_ORG_ID != '' && secrets.VERCEL_PROJECT_ID != '' }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VITE_API_BASE_URL: ${{ vars.PRODUCTION_API_URL }}
+        run: |
+          cd web
+          npm ci
+          npx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx vercel build --prod --token="$VERCEL_TOKEN"
+          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "Deployed Vercel URL: $DEPLOY_URL"
+
+          if ! curl -fsS --retry 3 --retry-delay 2 "$DEPLOY_URL" > /dev/null; then
+            echo "Smoke test failed for $DEPLOY_URL — rolling back Vercel production!"
+            npx vercel rollback --yes --token="$VERCEL_TOKEN"
+            exit 1
+          fi
+
+      - name: Smoke Check Live Backend API (if PRODUCTION_API_URL set)
+        if: ${{ vars.PRODUCTION_API_URL != '' }}
+        run: |
+          API="${{ vars.PRODUCTION_API_URL }}"
+          for i in $(seq 1 18); do
+            if curl -fsS "$API/api/health" | grep -q '"service":"webscout-server"'; then
+              echo "Backend health OK."
+              curl -fsS "$API/api/search?q=flipkart" | grep -q 'flipkart.com'
+              echo "Backend brand query OK."
+              exit 0
+            fi
+            echo "Waiting for backend warmup ($i/18)..."
+            sleep 10
+          done
+          echo "Backend smoke check failed."
+          exit 1

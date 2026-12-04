@@ -1,0 +1,87 @@
+name: Scheduled WebScout Crawler & Index Publisher
+
+on:
+  schedule:
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      max_pages:
+        description: "Maximum pages to crawl"
+        required: false
+        default: "500"
+
+permissions:
+  contents: write
+
+jobs:
+  crawl-and-publish:
+    name: Crawl Seeds, Validate Index & Publish Release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libcurl4-openssl-dev libxml2-dev
+
+      - name: Build Release WebScout Binary
+        run: |
+          cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build /tmp/build --target webscout -j"$(nproc)"
+
+      - name: Crawl Curated Seeds & Build Index
+        run: |
+          MAX_PAGES="${{ github.event.inputs.max_pages || '500' }}"
+          SEEDS=$(grep -h -E '^https?://' config/seeds/essential-web.txt config/seeds/general-knowledge.txt | tr '\n' ' ')
+          mkdir -p /tmp/index-data
+          /tmp/build/webscout crawl $SEEDS \
+            --index-dir /tmp/index-data \
+            --max-pages "$MAX_PAGES" \
+            --max-depth 2 \
+            --threads 8 \
+            --delay-ms 150 \
+            --same-origin \
+            --auto-index \
+            --log-level warning
+
+      - name: Validate New Index Before Publishing (Rollback Gate)
+        run: |
+          test -f /tmp/index-data/lexicon.bin
+          test -f /tmp/index-data/docs.idx
+          OUT=$(/tmp/build/webscout search "search engine" --index-dir /tmp/index-data --json --log-level error)
+          echo "$OUT"
+          echo "$OUT" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.totalHits || d.totalHits < 1) process.exit(1);"
+
+      - name: Pack Index Snapshot
+        run: |
+          tar -czf /tmp/index-latest.tar.gz -C /tmp/index-data .
+          ls -lh /tmp/index-latest.tar.gz
+
+      - name: Backup Previous Release & Publish latest-index
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-index >/dev/null 2>&1; then
+            mkdir -p /tmp/prev
+            if gh release download latest-index -D /tmp/prev -p "index-latest.tar.gz"; then
+              mv /tmp/prev/index-latest.tar.gz /tmp/prev/index-prev.tar.gz
+              if gh release view prev-index >/dev/null 2>&1; then
+                gh release upload prev-index /tmp/prev/index-prev.tar.gz --clobber
+              else
+                gh release create prev-index /tmp/prev/index-prev.tar.gz --title "Previous Validated Index" --notes "Automatic rollback backup of previous index snapshot"
+              fi
+            fi
+            gh release upload latest-index /tmp/index-latest.tar.gz --clobber
+          else
+            gh release create latest-index /tmp/index-latest.tar.gz --title "Latest Validated Index" --notes "Automated WebScout C++20 crawl & index snapshot"
+          fi
+
+      - name: Refresh Render Backend (if Deploy Hook configured)
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        run: curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
