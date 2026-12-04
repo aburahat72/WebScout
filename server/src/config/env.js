@@ -23,6 +23,10 @@ export function loadConfig(overrides = {}) {
     dockerContainer: overrides.dockerContainer ?? process.env.WEBSCOUT_DOCKER_CONTAINER ?? "",
     containerWorkdir: overrides.containerWorkdir ?? process.env.WEBSCOUT_CONTAINER_WORKDIR ?? "/workspace",
     webDistDir: path.resolve(overrides.webDistDir ?? process.env.WEB_DIST_DIR ?? path.join(REPO_ROOT, "web/dist")),
+    serveWeb:
+      overrides.serveWeb !== undefined
+        ? Boolean(overrides.serveWeb)
+        : (process.env.SERVE_WEB ?? "true").toLowerCase() !== "false",
     adminApiKey: overrides.adminApiKey ?? process.env.ADMIN_API_KEY ?? "",
   };
 }

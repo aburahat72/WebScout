@@ -24,26 +24,14 @@ RUN cmake -S /src -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TEST
     && strip /tmp/build/webscout
 
 # ============================================================
-# Stage 2: Build React + Tailwind Frontend Bundle
-# ============================================================
-FROM node:22-bookworm-slim AS web-builder
-
-WORKDIR /web
-COPY web/package*.json ./
-RUN npm ci
-COPY web ./
-ARG VITE_API_BASE_URL=
-ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
-RUN npm run build
-
-# ============================================================
-# Stage 3: Minimal Production Runtime (Express + C++20 Engine)
+# Stage 2: Minimal Production API Runtime (Express + C++20 Engine)
 # ============================================================
 FROM node:22-bookworm-slim AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     PORT=3001 \
+    SERVE_WEB=false \
     WEBSCOUT_RUNNER=local \
     WEBSCOUT_BIN=/app/bin/webscout \
     DATA_DIR=/app/data \
@@ -66,7 +54,6 @@ RUN cd /app/server && npm ci --omit=dev
 COPY server ./server
 COPY config ./config
 COPY --from=cpp-builder /tmp/build/webscout /app/bin/webscout
-COPY --from=web-builder /web/dist /app/web/dist
 COPY docker/entrypoint.sh /app/docker/entrypoint.sh
 
 RUN sed -i 's/\r$//' /app/docker/entrypoint.sh \

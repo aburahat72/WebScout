@@ -49,11 +49,26 @@ export function createApp(configOverrides = {}) {
   app.use("/api", createSearchRouter(searchService));
 
   // Optional static React build serving for single-container deployment
-  if (fs.existsSync(path.join(config.webDistDir, "index.html"))) {
+  if (config.serveWeb && fs.existsSync(path.join(config.webDistDir, "index.html"))) {
     app.use(express.static(config.webDistDir));
     app.get(/^(?!\/api).*/, (_req, res) => {
       res.sendFile(path.join(config.webDistDir, "index.html"));
     });
+  } else {
+    app.get("/", (_req, res) => {
+      res.json({
+        service: "webscout-server",
+        architecture: "modular-monolith",
+        status: "ok",
+        endpoints: {
+          health: "/api/health",
+          search: "/api/search?q=search+engine",
+          suggest: "/api/suggest?q=se",
+          stats: "/api/index/stats",
+        },
+      });
+    });
+    app.use(notFoundHandler);
   }
 
   app.use("/api", notFoundHandler);
