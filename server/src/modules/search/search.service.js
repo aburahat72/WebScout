@@ -210,8 +210,9 @@ export class SearchService {
     }
 
     const indexDir = path.join(this.config.dataDir, collection);
-    let docStats;
-    let lexSummary;
+    let docStats = { documentCount: 0, totalTitleTokens: 0, totalBodyTokens: 0, avgTitleTokens: 0, avgBodyTokens: 0 };
+    let lexSummary = { termCount: 0, totalPostings: 0, terms: [], termFreqMap: new Map(), topTermsByDf: [] };
+    let hasLocalIndex = true;
     try {
       [docStats, lexSummary] = await Promise.all([
         readDocumentStoreStats(indexDir),
@@ -219,66 +220,74 @@ export class SearchService {
       ]);
     } catch (err) {
       if (err.code === "ENOENT") {
-        throw new AppError(404, "INDEX_NOT_FOUND", `Index collection '${collection}' not found.`);
+        hasLocalIndex = false;
+      } else {
+        throw err;
       }
-      throw err;
     }
-
-    const target = await this.runner.detectExecutionTarget();
-    const indexDirArg = target.type === "docker" ? this.runner.toContainerPath(indexDir) : indexDir;
 
     const queryIntent = parseQueryIntent(rawQuery);
     const engineQuery = queryIntent.engineQuery || rawQuery;
 
+    if (!hasLocalIndex && !enableFallback && this.siteDirectory.findMatches(rawQuery, queryIntent, 1).length === 0) {
+      throw new AppError(404, "INDEX_NOT_FOUND", `Index collection '${collection}' not found.`);
+    }
+
     let effectiveOperator = requestedOperator === "or" ? "or" : "and";
     let effectiveNoStopWords = noStopWords;
     let matchStrategy = queryIntent.isUrl ? "url-normalized" : "local-exact";
+    let enginePayload = { totalHits: 0, queryTimeMicros: 0, normalizedTerms: [], results: [] };
 
-    let enginePayload = await this.runEngineQuery({
-      queryText: engineQuery,
-      indexDirArg,
-      limit,
-      offset,
-      operator: effectiveOperator,
-      stem,
-      noStopWords: effectiveNoStopWords,
-      highlight,
-    });
+    if (hasLocalIndex) {
+      const target = await this.runner.detectExecutionTarget();
+      const indexDirArg = target.type === "docker" ? this.runner.toContainerPath(indexDir) : indexDir;
 
-    // Google-style automatic relaxation when auto mode returns 0 hits.
-    if (requestedOperator === "auto" && (enginePayload.totalHits ?? 0) === 0) {
-      const orPayload = await this.runEngineQuery({
+      enginePayload = await this.runEngineQuery({
         queryText: engineQuery,
         indexDirArg,
         limit,
         offset,
-        operator: "or",
+        operator: effectiveOperator,
         stem,
         noStopWords: effectiveNoStopWords,
         highlight,
       });
 
-      if ((orPayload.totalHits ?? 0) > 0) {
-        enginePayload = orPayload;
-        effectiveOperator = "or";
-        matchStrategy = "or-fallback";
-      } else if (effectiveNoStopWords) {
-        // Handles stop-word-only queries like "why" or "how to".
-        const relaxedPayload = await this.runEngineQuery({
+      // Google-style automatic relaxation when auto mode returns 0 hits.
+      if (requestedOperator === "auto" && (enginePayload.totalHits ?? 0) === 0) {
+        const orPayload = await this.runEngineQuery({
           queryText: engineQuery,
           indexDirArg,
           limit,
           offset,
           operator: "or",
           stem,
-          noStopWords: false,
+          noStopWords: effectiveNoStopWords,
           highlight,
         });
-        if ((relaxedPayload.totalHits ?? 0) > 0) {
-          enginePayload = relaxedPayload;
+
+        if ((orPayload.totalHits ?? 0) > 0) {
+          enginePayload = orPayload;
           effectiveOperator = "or";
-          effectiveNoStopWords = false;
-          matchStrategy = "stopword-relaxed";
+          matchStrategy = "or-fallback";
+        } else if (effectiveNoStopWords) {
+          // Handles stop-word-only queries like "why" or "how to".
+          const relaxedPayload = await this.runEngineQuery({
+            queryText: engineQuery,
+            indexDirArg,
+            limit,
+            offset,
+            operator: "or",
+            stem,
+            noStopWords: false,
+            highlight,
+          });
+          if ((relaxedPayload.totalHits ?? 0) > 0) {
+            enginePayload = relaxedPayload;
+            effectiveOperator = "or";
+            effectiveNoStopWords = false;
+            matchStrategy = "stopword-relaxed";
+          }
         }
       }
     }
@@ -300,8 +309,10 @@ export class SearchService {
 
     // Check lexicon for a typo fix and retry local C++20 engine first before external fallback.
     const didYouMean =
-      totalHits === 0 ? buildDidYouMean(rawQuery, lexSummary, queryIntent) : null;
-    if (totalHits === 0 && didYouMean && requestedOperator === "auto") {
+      hasLocalIndex && totalHits === 0 ? buildDidYouMean(rawQuery, lexSummary, queryIntent) : null;
+    if (hasLocalIndex && totalHits === 0 && didYouMean && requestedOperator === "auto") {
+      const target = await this.runner.detectExecutionTarget();
+      const indexDirArg = target.type === "docker" ? this.runner.toContainerPath(indexDir) : indexDir;
       const correctedPayload = await this.runEngineQuery({
         queryText: didYouMean,
         indexDirArg,

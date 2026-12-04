@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -11,6 +12,52 @@ import {
   readDocumentStoreStats,
   readLexiconSummary,
 } from "../src/shared/binaryReaders.js";
+
+function createTempIndexFixture() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "webscout-test-"));
+  const indexDir = path.join(dataDir, "index");
+  fs.mkdirSync(indexDir, { recursive: true });
+
+  // Write valid docs.idx header (WSIX v1, 2 docs)
+  const idxBuf = Buffer.alloc(32);
+  idxBuf.write("WSIX", 0, 4, "ascii");
+  idxBuf.writeUInt32LE(1, 4);
+  idxBuf.writeUInt32LE(2, 8);
+  idxBuf.writeBigUInt64LE(10n, 16);
+  idxBuf.writeBigUInt64LE(200n, 24);
+  fs.writeFileSync(path.join(indexDir, "docs.idx"), idxBuf);
+
+  // Write valid lexicon.bin (WSLX v1, 3 terms: search, engine, why)
+  const entries = [
+    { term: "search", df: 2 },
+    { term: "engine", df: 1 },
+    { term: "why", df: 1 },
+  ];
+  const lexParts = [];
+  const lexHeader = Buffer.alloc(24);
+  lexHeader.write("WSLX", 0, 4, "ascii");
+  lexHeader.writeUInt32LE(1, 4);
+  lexHeader.writeBigUInt64LE(BigInt(entries.length), 8);
+  lexHeader.writeBigUInt64LE(4n, 16);
+  lexParts.push(lexHeader);
+
+  for (const entry of entries) {
+    const termBuf = Buffer.from(entry.term, "utf8");
+    const rec = Buffer.alloc(2 + termBuf.length + 16);
+    rec.writeUInt16LE(termBuf.length, 0);
+    termBuf.copy(rec, 2);
+    rec.writeUInt32LE(entry.df, 2 + termBuf.length);
+    lexParts.push(rec);
+  }
+  fs.writeFileSync(path.join(indexDir, "lexicon.bin"), Buffer.concat(lexParts));
+
+  return {
+    dataDir,
+    cleanup() {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
 
 test("binaryReaders decode real DocumentStore, Lexicon, and CrawlStore stats", async () => {
   assert.ok(fs.existsSync(path.join(REPO_ROOT, "CMakeLists.txt")));
@@ -63,7 +110,8 @@ test("Express modular monolith routes handle stats, suggest, search, and validat
     },
   };
 
-  const { app } = createApp({ runner: mockRunner });
+  const fixture = createTempIndexFixture();
+  const { app } = createApp({ runner: mockRunner, dataDir: fixture.dataDir });
   const server = app.listen(0);
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -124,6 +172,7 @@ test("Express modular monolith routes handle stats, suggest, search, and validat
     assert.equal(publicRebuildRes.status, 403);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    fixture.cleanup();
   }
 });
 
@@ -241,10 +290,12 @@ test("Google-style query relaxation, URL normalization, and live fallback work t
     },
   };
 
+  const fixture = createTempIndexFixture();
   const { app } = createApp({
     runner: mockRunner,
     liveFallback: mockLiveFallback,
     adminApiKey: "test-secret",
+    dataDir: fixture.dataDir,
   });
   const server = app.listen(0);
   const { port } = server.address();
@@ -347,5 +398,6 @@ test("Google-style query relaxation, URL normalization, and live fallback work t
     assert.ok(sugJson.suggestions.some((s) => s.term === "Quantum computing"));
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    fixture.cleanup();
   }
 });
