@@ -1,83 +1,64 @@
 # WebScout
 
-### A High-Performance Search Engine Built from Scratch in C++20
+### Full-Stack C++20 Search Engine, Modular Express API & React Search UI
 
-WebScout is an independent, single-process search engine written in modern **C++20** with zero search-provider wrappers. It implements the full end-to-end search stack from scratch: polite concurrent web crawling, HTML parsing, persistent binary document storage, compressed segmented inverted indexing, field-weighted BM25F ranking, phrase & snippet retrieval, and a CLI interface.
+WebScout is a production-deployed, full-stack search engine built around a custom **C++20 core search engine** (`webscout`) paired with a **Node.js + Express modular monolith backend** (`server/`) and a **React + Vite + Tailwind CSS frontend** (`web/`).
+
+- **Live Frontend (Vercel):** https://webscout-alpha.vercel.app/
+- **Live Backend API (Render):** https://webscout-api-pg2u.onrender.com (`/api/health`)
 
 ---
 
-## 1. Project Vision & Current Status
+## 1. What Is Currently Built & Working
 
-**Development Stage: Core Search Engine Complete (Phases 1–4 Implemented & Verified)**
+### Completed Core C++20 Engine (`include/`, `src/`)
+- **Multi-Threaded Polite Web Crawler (`crawler/`):** Pooled `libcurl` HTTP client (`HandlePool`), strict HTML-only `Content-Type` filtering, bounded `libxml2` DOM/metadata/robots-meta extraction, RFC 3986 URL canonicalization + 64-bit FNV-1a hashing, RFC 9309 `robots.txt` parser with single-flight LRU+TTL cache, and per-host politeness `UrlFrontier`.
+- **Binary Storage & Segmented Inverted Index (`storage/`, `indexer/`):** Checksummed `CrawlStore` (`crawl.wscr`, `WSCR`), random-access `DocumentStore` (`docs.idx` + `docs.bin`, `WSIX`/`WSDB`), UTF-8 `Tokenizer` with byte-offset snippet spans and optional English stop-word removal / Porter stemming, and $K$-way merged segmented inverted index (`lexicon.bin` + `postings.bin` with delta + LEB128 varint compression).
+- **BM25F Ranking & Query Execution (`ranking/`, `search/`):** Field-weighted BM25F (`title` + `body`), `AND`/`OR` queries, quoted `"phrase"` verification, top-$K$ min-heap, pagination, highlighted snippets, and `--json` API output (`totalHits`, `queryTimeMicros`, `normalizedTerms`, `description`, `snippet`).
+- **Testing & Sanitizers (`tests/`):** Unit suites + live HTTP integration tests (`111` CTest targets), strict compiler warnings, and ASan + UBSan (`build-sanitize/`) validation.
 
-WebScout is developed incrementally with strict compiler warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wshadow` / `/W4 /permissive-`), unit + live HTTP integration tests, and AddressSanitizer + UndefinedBehaviorSanitizer validation.
+### Completed Modular Monolith Backend (`server/`)
+- **Modules (`server/src/modules/`):**
+  - `health/` (`GET /api/health`): Engine readiness + indexed collection coverage.
+  - `index/` (`GET /api/index/collections`, `GET /api/index/stats`, admin-only `POST /api/index/rebuild`).
+  - `search/` (`GET /api/search`, `GET /api/suggest`): Bridges directly to the C++20 `webscout` binary via `WebscoutRunner` (native Linux binary in production; automatic `docker exec` into the running DevContainer on Windows).
+  - `crawler/` (admin-only `GET /api/crawl`, `GET /api/crawl/presets`, `GET /api/crawl/:jobId`, `POST /api/crawl`).
+- **Direct Binary Readers & Caching (`server/src/shared/`):** Reads `docs.idx`, `lexicon.bin`, and `crawl.wscr` headers directly in Node.js for fast collection stats and prefix autocomplete, backed by an in-memory LRU+TTL query cache.
+- **Google-Style Query Pipeline & Safety Net:**
+  - `SiteDirectory` (`siteDirectory.js`) matches curated brand/service portals in `config/seeds/official-sites.json` at **#1** (`Official Site`).
+  - `auto` query relaxation (`AND` -> `OR` -> stop-word relaxation), URL/domain intent normalization (`parseQueryIntent`), and local `lexicon.bin` Levenshtein `"Did you mean?"` typo auto-correction.
+  - Zero-key live web fallback (`liveFallback.js`: direct SSRF-guarded URL metadata preview + Wikipedia + DuckDuckGo Instant Answer APIs) activated only when the local C++20 index misses.
+- **Public Server Hardening (`errors.js`):** `/api/crawl/*` and `POST /api/index/rebuild` fail closed (`403`) when `ADMIN_API_KEY` is unset and require `x-admin-key` / Bearer auth (`401` on mismatch) when configured.
+- **Backend Automated Tests (`server/tests/api.test.js`):** Self-contained `node --test` integration tests using temporary binary index fixtures.
 
-### Implementation Status
+### Completed Frontend (`web/`)
+- **Home & Results Views (`HomeView.jsx`, `ResultsView.jsx`):** Clean Google-inspired dual UI matching before-search and after-search layouts, category filter tabs, live `/api/suggest` dropdown with keyboard navigation and Web Speech voice input, `AUTO / AND / OR` + `--stem` + `--no-stopwords` controls, highlighted snippets, `BM25F` / `Official Site` / `Live Web` badges, clickable `Did you mean` corrections, pagination, dark mode, right-hand Knowledge Summary Card (`Key Points` + query term `df` chips), read-only Index Telemetry modal, and Raw Engine JSON inspector.
+- **Public UI Hardening:** Removed public `Sign In`, crawl triggers, and rebuild triggers so visitors only run read-only searches and telemetry inspection.
 
-| Component | Status | Module |
-|---|---|---|
-| C++20 Project Foundation & CMake / Ninja Build | Completed | `CMakeLists.txt` |
-| Docker & VS Code DevContainer Environment | Completed | `docker/Dockerfile`, `.devcontainer/` |
-| Configuration Structure & Validation | Completed | `include/webscout/config/` |
-| Categorized Error Codes & Thread-Safe Logger | Completed | `errors/`, `utils/` |
-| Hardened HTTP Client (Connection Pool, TLS, MIME Filter) | Completed | `crawler/http_client.*` |
-| HTML Parser (libxml2, Metadata, Robots Meta, Links) | Completed | `crawler/html_parser.*` |
-| Canonical RFC 3986 URL Model & Hasher | Completed | `crawler/url.*` |
-| RFC 9309 `robots.txt` Parser & Single-Flight LRU Cache | Completed | `crawler/robots_txt.*` |
-| Host-Polite `UrlFrontier` & Deduplication | Completed | `crawler/url_frontier.*` |
-| Multi-Threaded `Crawler` Coordinator | Completed | `crawler/crawler.*` |
-| Checksummed Binary `CrawlStore` (`WSCR`) | Completed | `storage/crawl_store.*` |
-| UTF-8 `Tokenizer`, Normalizer & Porter Stemmer | Completed | `indexer/tokenizer.*` |
-| Random-Access `DocumentStore` (`docs.idx` + `docs.bin`) | Completed | `storage/document_store.*` |
-| Compressed Segmented `InvertedIndex` + K-Way Merge | Completed | `indexer/inverted_index.*` |
-| Field-Weighted `Bm25Scorer` (BM25F) | Completed | `ranking/bm25.*` |
-| `QueryEngine` (`AND`/`OR`, Phrases, Top-K Heap, Snippets) | Completed | `search/query_engine.*` |
-| CLI Subcommands (`crawl`, `index`, `search`, `--json`) | Completed | `core/application.*`, `src/main.cpp` |
-| Unit & Live HTTP End-to-End Test Suites | Completed | `tests/` (`111` CTest targets passing) |
-| ASan + UBSan Validation | Passed | `build-sanitize/` |
-| Google Benchmark Performance Suite | Planned | `benchmarks/` |
-| Memory-Mapped (`mmap`) Postings & Block-Max WAND | Planned | `indexer/`, `search/` |
-| Offline PageRank Link Analysis | Planned | `ranking/` |
-| HTTP JSON Search API (`webscout serve`) & Web UI | Planned | `search/` |
-| Semantic / Vector Hybrid Search | Deferred | — |
+### Completed Seeds, Cloud Automation & Production Setup
+- **Curated Seed Catalog (`config/seeds/`):** `essential-web.txt` (`88` everyday web/Gov/AI/shopping/payments/dev hubs), `general-knowledge.txt` (`35` deep tech & reference seeds), and `official-sites.json` (`88` site entries with aliases).
+- **Production Containers (`Dockerfile`, `render.yaml`, `docker/entrypoint.sh`, `web/vercel.json`):** API-only multi-stage `Dockerfile` on Render (`SERVE_WEB=false`, `/api/health` check, zero-downtime cutover) downloading `index-latest.tar.gz` from GitHub Releases at boot; React SPA on Vercel.
+- **CI/CD & Free Scheduled Crawler (`.github/workflows/`):**
+  - `ci-deploy.yml`: Runs C++20 `ctest`, Express `npm test`, and `vite build` on every push/PR to `main`, with optional Render hook trigger, Vercel deploy, and post-deploy smoke test + automatic `vercel rollback --yes`.
+  - `crawl-index.yml`: Scheduled weekly (`02:00 UTC` Sundays) + manual `workflow_dispatch` crawler that builds a fresh index, verifies `webscout search "search engine" --json` (`totalHits >= 1`), backs up the old index to `prev-index`, and publishes `latest-index`.
 
 ---
 
 ## 2. Architecture & Data Flow
 
-WebScout cleanly separates **Crawling**, **Storage/Indexing**, and **Query Execution** through immutable, checksummed disk artifacts so each stage scales and tests independently:
-
 ```text
-Seed URLs
-   │
+User Browser (React + Tailwind on Vercel)
+   │ HTTPS (/api/search, /api/suggest, /api/index/stats)
    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Crawler Subsystem (Multi-threaded)                                      │
-│  UrlFrontier (dedup + per-host cooldown) ──► RobotsCache (LRU + TTL)    │
-│        │                                                                │
-│        ▼                                                                │
-│  HttpClient (libcurl pool + MIME filter) ──► HtmlParser (libxml2 + Url) │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │ CrawledPage stream
-                                     ▼
-                           crawl.wscr (CrawlStore)
-                                     │
-                                     ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Indexing Pipeline                                                       │
-│  Tokenizer (UTF-8 + Porter stem) ─┬─► DocumentStore (docs.idx/docs.bin) │
-│                                   └─► InvertedIndex (lexicon/postings)  │
-│                                       [delta+varint, K-way seg merge]   │
-└────────────────────────────────────┬────────────────────────────────────┘
-                                     │
-                                     ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Retrieval & Ranking                                                     │
-│  QueryEngine ──► Bm25Scorer (BM25F) + Phrase Filter + Top-K Min-Heap    │
-│        │                                                                │
-│        ▼                                                                │
-│  DocumentStore::getDocument() (top-K only) ─► Snippet Highlighter / CLI │
-└─────────────────────────────────────────────────────────────────────────┘
+Express Modular Monolith API (Render Docker Container, SERVE_WEB=false)
+   ├──► SiteDirectory (config/seeds/official-sites.json) ──► #1 Official Site Match
+   ├──► Binary Readers (docs.idx, lexicon.bin, crawl.wscr) ─► Telemetry & Autocomplete
+   ├──► WebscoutRunner ──► C++20 Binary (/app/bin/webscout) ─► Local BM25F Index (/app/data/index)
+   └──► LiveFallback (only if local misses) ────────────────► Direct URL / Wikipedia / DDG
+
+Offline / Scheduled Index Pipeline (GitHub Actions: crawl-index.yml)
+   └──► webscout crawl (config/seeds/*.txt) ──► webscout index ──► Validate Search
+           └──► GitHub Releases (latest-index / prev-index) ──► Render Boot Sync (entrypoint.sh)
 ```
 
 ---
@@ -86,194 +67,104 @@ Seed URLs
 
 ```text
 WebScout/
-├── .devcontainer/
-│   └── devcontainer.json              # VS Code DevContainer configuration
+├── .devcontainer/                 # VS Code C++20 DevContainer config
+├── .github/workflows/
+│   ├── ci-deploy.yml              # C++ / Server / Web CI + deploy & rollback gate
+│   └── crawl-index.yml            # Scheduled & manual crawler publishing latest-index
+├── config/seeds/
+│   ├── essential-web.txt          # 88 essential everyday portal seed URLs
+│   ├── general-knowledge.txt      # 35 CS, AI, docs & encyclopedia seed URLs
+│   └── official-sites.json        # Official-site directory & query aliases
 ├── docker/
-│   └── Dockerfile                     # Ubuntu C++20 build/test image
-├── include/webscout/                  # Public C++20 headers
-│   ├── config/config.hpp              # Runtime configuration & validation
-│   ├── core/application.hpp           # Application lifecycle & CLI entry
-│   ├── crawler/
-│   │   ├── crawler.hpp                # Multi-threaded crawl coordinator
-│   │   ├── html_parser.hpp            # libxml2 DOM, metadata, robots & links
-│   │   ├── http_client.hpp            # Pooled libcurl GET client
-│   │   ├── http_response.hpp          # Status, headers, body, effective URL
-│   │   ├── robots_txt.hpp             # RFC 9309 policy parser & LRU cache
-│   │   ├── url.hpp                    # Canonical RFC 3986 URL & 64-bit hash
-│   │   └── url_frontier.hpp           # Host-partitioned frontier & dedup
-│   ├── errors/
-│   │   ├── error.hpp                  # WebScout exception class
-│   │   └── error_code.hpp             # Categorized ErrorCode enum
-│   ├── indexer/
-│   │   ├── inverted_index.hpp         # Segmented index writer/reader & merge
-│   │   └── tokenizer.hpp              # UTF-8 tokenizer, stop words & stemmer
-│   ├── ranking/
-│   │   └── bm25.hpp                   # Field-weighted BM25F scorer
-│   ├── search/
-│   │   └── query_engine.hpp           # Query parser, intersection & snippets
-│   ├── storage/
-│   │   ├── crawl_store.hpp            # Binary crawl batch format (.wscr)
-│   │   └── document_store.hpp         # Random-access docs.idx + docs.bin
-│   └── utils/logger.hpp               # Thread-safe leveled logger
-├── src/                               # Library implementations & main.cpp
-├── tests/
-│   ├── integration/
-│   │   ├── http_test_server.py        # Local Python ThreadingHTTPServer
-│   │   └── test_http_client_integration.cpp
-│   └── unit/                          # GoogleTest unit suites (14 test files)
-├── CMakeLists.txt                     # Root build & test configuration
-└── README.md
+│   ├── Dockerfile                 # DevContainer Ubuntu C++20 environment
+│   └── entrypoint.sh              # Downloads INDEX_BUNDLE_URL & boots Express
+├── include/webscout/              # Public C++20 headers
+├── src/                           # C++20 search engine implementation & CLI
+├── tests/                         # C++20 GoogleTest unit + HTTP integration suites
+├── server/                        # Node.js + Express modular monolith backend
+│   ├── src/
+│   │   ├── config/env.js          # Runtime env loader
+│   │   ├── modules/               # health, index, search, crawler modules
+│   │   ├── shared/                # WebscoutRunner, binaryReaders, cache, admin guard
+│   │   ├── app.js                 # Express composition root
+│   │   └── server.js              # HTTP server & graceful shutdown
+│   └── tests/api.test.js          # Modular API & binary reader integration tests
+├── web/                           # React 18 + Vite + Tailwind CSS frontend
+│   ├── src/api/webscoutApi.js     # API client (reads VITE_API_BASE_URL)
+│   ├── src/components/            # HomeView, ResultsView, SearchBar, Modals, Logo
+│   └── vercel.json                # Vercel SPA rewrites
+├── Dockerfile                     # Production API container (C++20 binary + Express)
+├── .dockerignore
+├── render.yaml                    # Render Blueprint (free Docker service + healthcheck)
+└── CMakeLists.txt                 # Root C++20 build & CTest configuration
 ```
 
 ---
 
-## 4. Key Components & Binary Formats
+## 4. Local Development Setup
 
-### Crawler (`webscout::crawler`)
-- **`Url`**: Zero-regex RFC 3986 parser/canonicalizer (lowercases scheme/host, strips `:80`/`:443`, resolves dot segments, normalizes percent-encoding, supports IPv4/IPv6, rejects credentials/control bytes) with zero-allocation `std::string_view` slices (`origin()`, `pathAndQuery()`) and a precomputed 64-bit FNV-1a `hash()`.
-- **`HttpClient`**: Thread-safe `HandlePool` (reusing up to 16 `CURL*` handles for keep-alive & DNS caching), strict `http`/`https`-only redirects, TLS verification, body/header byte limits, and early `Content-Type` header abort before downloading non-HTML payloads.
-- **`HtmlParser`**: Bounded `libxml2` parser with thread-safe `xmlInitParser()` init, UTF-8-safe text extraction skipping `<script>`/`<style>`/`<noscript>`/`<template>`/`<svg>`/`<canvas>`, canonical URL & `<base href>` resolution, and `<meta name="robots">` (`noindex`, `nofollow`, `none`) extraction.
-- **`RobotsPolicy` & `RobotsCache`**: RFC 9309 longest-match `User-agent` selection, iterative `*` and `$` wildcard matching (`Allow` wins length ties), `Crawl-delay` capping, LRU/TTL eviction, and `std::shared_future` single-flight fetching per origin.
-- **`UrlFrontier` & `Crawler`**: Min-heap host scheduling enforcing `maxConcurrentPerHost` and `defaultHostDelay`/`Crawl-delay`, `maxDepth`, `maxUrlsPerHost`, exponential retry backoff (`429`/`5xx`/timeouts), canonical/redirect deduplication, and atomic `maxPages` slot claiming.
+### Prerequisites
+- Docker + VS Code DevContainers *(for compiling and running the C++20 `webscout` Linux binary on Windows)*
+- Node.js >= `22` and npm
 
-### Storage & Indexing (`webscout::storage`, `webscout::indexer`)
-- **`CrawlStore` (`crawl.wscr`)**: Buffered binary stream (`WSCR` v1) with length-prefixed `CrawledPage` records and per-record FNV-1a32 checksums.
-- **`DocumentStore` (`docs.idx` + `docs.bin`)**: Fixed-width 40-byte `DocumentMetadata` entries (`docs.idx`, `WSIX` v1) loaded into RAM for $O(1)$ `docLength` lookups during scoring, paired with checksummed UTF-8-truncated document payloads (`docs.bin`, `WSDB` v1) read only for top-$K$ winners.
-- **`Tokenizer`**: Zero-regex UTF-8 decoder with byte-offset tracking (`startOffset`, `endOffset`) for snippets, ASCII/Latin case folding, number retention, optional English stop-word removal, and optional in-place Porter stemming.
-- **`InvertedIndex` (`lexicon.bin` + `postings.bin`)**: Accumulates `(docId, titleFreq, bodyFreq, bodyPositions)` up to `memoryBudgetBytes`, flushes sorted segments, and runs a streaming $K$-way min-heap merge into `lexicon.bin` (`WSLX` v1, loaded into a contiguous term arena for binary search) and `postings.bin` (`WSPS` v1, delta-encoded `docId`s + positions compressed with LEB128 varints).
-
-### Ranking & Search (`webscout::ranking`, `webscout::search`)
-- **`Bm25Scorer`**: Smoothed non-negative IDF + independent `title` (`weight=2.5`, `b=0.5`) and `body` (`weight=1.0`, `b=0.75`) BM25F length normalization.
-- **`QueryEngine`**: Supports `AND` (rarest-`docFreq`-first sorted intersection), `OR`, quoted `"phrase"` verification (body positions + title tokens), top-$K$ min-heap selection, pagination (`offset`, `limit`), and UTF-8-safe density-anchored snippet highlighting.
-
----
-
-## 5. Developer Setup & Building
-
-### Dependencies
-- CMake >= `3.20`
-- Ninja (recommended) or Make
-- C++20 compiler (`g++` or `clang++`)
-- `libcurl` development headers (`libcurl4-openssl-dev`)
-- `libxml2` development headers (`libxml2-dev`)
-- GoogleTest (`libgtest-dev`)
-- Python 3 (`python3`, used by the HTTP integration test harness)
-
-### Option A: Docker / VS Code DevContainer (Recommended)
-
-1. **VS Code DevContainer**: Open the repository in VS Code and run **Dev Containers: Reopen in Container** (uses [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) and [docker/Dockerfile](docker/Dockerfile)).
-2. **Or build and run manually with Docker**:
-   ```bash
-   docker build -f docker/Dockerfile -t webscout-dev .
-   docker run -it --rm -v "$(pwd):/workspace" webscout-dev
-   ```
-
-### Option B: Native Linux (Ubuntu/Debian)
-
-Install dependencies:
-```bash
-sudo apt-get update && sudo apt-get install -y \
-  build-essential cmake ninja-build pkg-config \
-  libcurl4-openssl-dev libxml2-dev libgtest-dev python3
-```
-
-### Configure & Build
-
-**Debug build:**
+### 1. Build & Test the C++20 Core Engine (inside DevContainer / Linux)
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-```
-
-**Release build (optimized):**
-```bash
-cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release
-```
-
-**Sanitizer build (AddressSanitizer + UndefinedBehaviorSanitizer):**
-```bash
-cmake -S . -B build-sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-cmake --build build-sanitize
-```
-
----
-
-## 6. Running Tests
-
-Run all unit + HTTP integration/end-to-end tests (`111` CTest targets):
-
-```bash
-# Debug suite
 ctest --test-dir build --output-on-failure
-
-# Sanitizer suite (ASan + UBSan)
-ctest --test-dir build-sanitize --output-on-failure
 ```
 
-Run specific suites:
+### 2. Crawl & Build a Local Index
 ```bash
-# Unit tests by filter
-./build/tests/unit/webscout_unit_tests --gtest_filter="QueryEngineTest.*:Bm25Test.*"
-
-# Verbose HTTP & end-to-end CLI integration tests
-ctest --test-dir build -R HttpClientIntegration -V
+SEEDS=$(grep -h -E '^https?://' /workspace/config/seeds/essential-web.txt /workspace/config/seeds/general-knowledge.txt | tr '\n' ' ')
+/workspace/build/webscout crawl $SEEDS --index-dir /workspace/data/index --max-pages 500 --max-depth 2 --threads 8 --delay-ms 150 --same-origin --auto-index --log-level info
 ```
+
+To re-index an existing `crawl.wscr` without re-crawling:
+```bash
+/workspace/build/webscout index --input /workspace/data/index/crawl.wscr --index-dir /workspace/data/index --memory-mb 64
+```
+
+### 3. Run the Backend & Frontend Locally (Windows PowerShell)
+Keep the DevContainer running so `WebscoutRunner` can invoke `/workspace/build/webscout` automatically:
+
+```powershell
+# Terminal 1 — Express backend (http://localhost:3001)
+cd server
+npm install
+npm test
+npm run dev
+```
+
+```powershell
+# Terminal 2 — React + Vite frontend (http://localhost:5173)
+cd web
+npm install
+npm run dev
+```
+
+*(Local `web/.env` keeps `VITE_API_BASE_URL=` empty so Vite proxies `/api` to `http://127.0.0.1:3001`. Production builds use `web/.env.production` or Vercel Environment Variables.)*
 
 ---
 
-## 7. CLI Usage
+## 5. Production Deployment Summary
 
-Show all available commands and flags:
-```bash
-./build/webscout --help
-```
-
-### 1. Crawl & Auto-Index Websites
-```bash
-./build/webscout crawl \
-  https://developer.mozilla.org/en-US/docs/Web/HTTP \
-  https://en.wikipedia.org/wiki/Search_engine \
-  --index-dir data/index \
-  --max-pages 50 \
-  --max-depth 2 \
-  --threads 2 \
-  --delay-ms 500 \
-  --same-origin \
-  --auto-index \
-  --log-level info
-```
-
-### 2. Index an Existing Crawl Store Separately
-```bash
-./build/webscout index \
-  --input data/index/crawl.wscr \
-  --index-dir data/index \
-  --memory-mb 64 \
-  --stem \
-  --no-stopwords
-```
-
-*(Note: If `--stem` or `--no-stopwords` is passed during `index`, pass the matching flags to `search`.)*
-
-### 3. Search the Index
-```bash
-# Default AND query with snippet highlighting
-./build/webscout search "search engine" --index-dir data/index --highlight
-
-# Exact quoted phrase search
-./build/webscout search "\"web crawler\"" --index-dir data/index --highlight
-
-# OR query with pagination and JSON output
-./build/webscout search "http headers" --index-dir data/index --or --limit 5 --offset 0 --json
-```
+- **Index Snapshot Storage:** Built binary indexes are stored as `index-latest.tar.gz` under the GitHub Release tag `latest-index` (outside Git commits). Trigger `.github/workflows/crawl-index.yml` anytime from GitHub Actions to refresh it.
+- **Backend on Render (`render.yaml`):** Deployed via Docker (`SERVE_WEB=false`, `healthCheckPath: /api/health`, `INDEX_BUNDLE_URL` pointing to `latest-index`, and `CORS_ORIGIN=https://webscout-alpha.vercel.app`).
+- **Frontend on Vercel (`web/vercel.json`):** Root Directory = `web`, `VITE_API_BASE_URL=https://webscout-api-pg2u.onrender.com`.
 
 ---
 
-## 8. Roadmap (Remaining Enhancements)
+## 6. Planned Future Features (Roadmap)
 
-- **Benchmarks (`benchmarks/`)**: Add `libbenchmark-dev` microbenchmarks for `Tokenizer`, `InvertedIndex` throughput, and `QueryEngine` p95/p99 latency.
-- **Query & Index Optimizations**: Read-only `mmap` postings/lexicon access and Block-Max WAND pruning for multi-million-document collections.
-- **Link Analysis (`src/ranking/`)**: Offline PageRank computation over `CrawledPage::outLinks` combined with BM25F.
-- **Serving & UI (`src/search/`)**: Lightweight HTTP JSON API (`webscout serve`) and web search frontend.
+### Platform & Admin Features
+- **Separate Owner Admin Backend & Dashboard:** Authenticated admin UI (using `ADMIN_API_KEY` / OAuth) to add, edit, or delete seed URLs in `config/seeds/`, trigger cloud crawls via GitHub Actions `workflow_dispatch`, monitor job logs, and rebuild/tune `--stem` & `--no-stopwords` index collections without SSHing into servers.
+- **Pluggable Open-Web Search Adapter:** Optional `SERPER_API_KEY`, `BRAVE_API_KEY`, or self-hosted `SEARXNG_URL` provider inside `server/src/modules/search/liveFallback.js` for broader real-time news, product, and Q&A fallback results.
+- **Crawl Queue & Search Analytics Store:** Lightweight PostgreSQL/Redis integration for distributed URL frontier management, owner crawl history, and query latency/top-query metrics.
+- **Automated Deployment Secrets Wiring:** Configure `RENDER_DEPLOY_HOOK_URL`, `PRODUCTION_API_URL`, and Vercel tokens in GitHub Actions so CI gates Render cutovers and triggers `vercel rollback` automatically on smoke-test failure.
+
+### Core C++20 Engine Enhancements
+- **Stemmed Index Alignment & Phrase Proximity:** Build production indexes with `--stem --no-stopwords` by default and add proximity/title-exact score boosts for multi-term queries.
+- **Benchmarks (`benchmarks/`):** `libbenchmark-dev` microbenchmarks for `Tokenizer`, `InvertedIndex` throughput, and `QueryEngine` p95/p99 latency.
+- **Index Scaling Optimizations:** Read-only `mmap` postings/lexicon access and Block-Max WAND pruning for multi-million-document collections.
+- **Offline Link Analysis (`src/ranking/`):** Offline PageRank computation over `CrawledPage::outLinks` combined with BM25F.
